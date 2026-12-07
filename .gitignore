@@ -1,0 +1,8 @@
+/target
+/dist
+.DS_Store
+# Unused product photos: not for publishing.
+/apps/desktop/assets/g305_real.png
+/apps/desktop/assets/g733_real.png
+/apps/desktop/assets/g733.png
+/apps/desktop/assets/mouse.png

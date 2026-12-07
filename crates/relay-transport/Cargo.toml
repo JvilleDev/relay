@@ -1,0 +1,15 @@
+[package]
+name = "relay-transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+relay-core.workspace = true
+hidapi = "2.6.7"
+sha2 = "0.10"
+relay-logitech.workspace = true
+fs2 = "0.4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = "0.18.2"
+windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
