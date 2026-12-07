@@ -1,8 +1,10 @@
 name: release
 
+# Tags publish a release. Branches under check/ only build and test.
 on:
   push:
     tags: ["v*"]
+    branches: ["check/**"]
 
 permissions:
   contents: write
@@ -16,30 +18,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check that the tag matches Cargo.toml
+        if: github.ref_type == 'tag'
         shell: bash
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: cargo build --release --locked -p relay-desktop -p relay-cli
       - name: Build the installer
         shell: pwsh
         run: |
-          $bin = "$PWD\target\release"
-          New-Item -ItemType Directory -Force dist | Out-Null
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 `
-            "-DVERSION=$($env:GITHUB_REF_NAME.TrimStart('v'))" `
-            "-DGUI_EXE=$bin\relay-desktop.exe" "-DCLI_EXE=$bin\relay.exe" `
-            "-DOUTFILE=$PWD\dist\Relay-Setup-x64.exe" packaging\windows\installer.nsi
+          choco upgrade innosetup -y --no-progress
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName | Select-Object -Last 1
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          & $iscc.FullName "/DVersion=$version" packaging\windows\installer.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: dist/Relay-Setup-x64.exe
           if-no-files-found: error
+      - name: Install, update and take screenshots
+        shell: pwsh
+        run: packaging\windows\check.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
 
   macos:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Check that the tag matches Cargo.toml
+        if: github.ref_type == 'tag'
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: bash packaging/macos/bundle.sh
       - uses: actions/upload-artifact@v4
@@ -50,11 +61,13 @@ jobs:
 
   # One step, so "latest" never points at a release missing a platform.
   publish:
+    if: github.ref_type == 'tag'
     needs: [windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: "{windows,macos}"
           merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" Relay-Setup-x64.exe Relay-macos-arm64.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:

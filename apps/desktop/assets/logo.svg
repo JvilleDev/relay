@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#23272e"/>
+      <stop offset="1" stop-color="#0e0f12"/>
+    </linearGradient>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="340" y1="280" x2="690" y2="750">
+      <stop offset="0" stop-color="#8ef6fa"/>
+      <stop offset="1" stop-color="#2bc4d8"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+  <g fill="none" stroke="url(#mark)" stroke-width="100" stroke-linecap="round" stroke-linejoin="round">
+    <!-- An R whose bowl hands over to the leg without touching the stem. -->
+    <path d="M350 724V300H552A124 124 0 0 1 552 548H506L668 724"/>
+  </g>
+</svg>

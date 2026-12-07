@@ -3,14 +3,14 @@
 #[cfg(target_os = "macos")]
 mod imp {
     use objc2::{
-        MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::AnyObject,
-        sel,
+        AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+        runtime::AnyObject, sel,
     };
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSImage, NSMenu, NSMenuItem, NSStatusBar,
         NSVariableStatusItemLength,
     };
-    use objc2_foundation::{NSObject, ns_string};
+    use objc2_foundation::{NSData, NSObject, NSSize, ns_string};
 
     define_class!(
         // SAFETY: NSObject has no subclassing requirements and `Target` has no `Drop`.
@@ -48,11 +48,10 @@ mod imp {
         let Some(button) = item.button(mtm) else {
             return false;
         };
-        match NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            ns_string!("headphones"),
-            Some(ns_string!("Relay")),
-        ) {
+        let png = NSData::with_bytes(include_bytes!("../assets/menubar.png"));
+        match NSImage::initWithData(NSImage::alloc(), &png) {
             Some(image) => {
+                image.setSize(NSSize::new(18., 18.));
                 image.setTemplate(true);
                 button.setImage(Some(&image));
             }

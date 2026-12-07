@@ -34,7 +34,7 @@ fn installation() -> Option<PathBuf> {
     } else if cfg!(target_os = "windows") {
         let folder = exe.parent()?;
         folder
-            .join("uninstall.exe")
+            .join("unins000.exe")
             .exists()
             .then(|| folder.to_owned())
     } else {
@@ -101,11 +101,9 @@ pub fn install(tag: &str) -> Result<(), String> {
 /// Silent installer: it waits for Relay to exit, then starts the new one.
 #[cfg(target_os = "windows")]
 fn apply(setup: &Path, folder: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
     command(&setup.to_string_lossy())
-        .arg("/S")
-        // NSIS wants `/D=` last and unquoted.
-        .raw_arg(format!("/D={}", folder.display()))
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+        .arg(format!("/DIR={}", folder.display()))
         .spawn()
         .map(drop)
         .map_err(|e| format!("Could not start the installer: {e}"))

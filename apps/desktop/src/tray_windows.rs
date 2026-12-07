@@ -121,7 +121,8 @@ pub fn install() -> bool {
         icon.uID = 1;
         icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         icon.uCallbackMessage = CALLBACK;
-        icon.hIcon = LoadIconW(ptr::null_mut(), IDI_APPLICATION);
+        // Resource 1 is Relay's icon (assets/relay.rc).
+        icon.hIcon = LoadIconW(instance, 1 as _);
         let tip = wide("Relay");
         icon.szTip[..tip.len()].copy_from_slice(&tip);
         if Shell_NotifyIconW(NIM_ADD, &icon) == 0 {

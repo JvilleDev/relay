@@ -50,6 +50,7 @@ macro_rules! png {
         })
     };
 }
+static LOGO: LazyLock<Arc<Image>> = png!("../assets/logo.png");
 static HEADSET: LazyLock<Arc<Image>> = png!("../assets/g733_hero.png");
 static MOUSE: LazyLock<Arc<Image>> = png!("../assets/g305_hero.png");
 // G305 product image: https://computerspace.in/products/logitech-g305-lightspeed-wireless-mouse
@@ -327,7 +328,7 @@ impl Relay {
                     .gap_3()
                     .px_3()
                     .pb_4()
-                    .child(glyph("icons/audio-lines.svg", 24., ACCENT))
+                    .child(img(LOGO.clone()).size(px(28.)))
                     .child(div().text_xl().font_weight(FontWeight::BOLD).child("Relay")),
             )
             .child(nav(
