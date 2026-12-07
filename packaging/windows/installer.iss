@@ -21,8 +21,6 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 CloseApplications=no
-; Each run leaves "Setup Log <date>.txt" in %TEMP%.
-SetupLogging=yes
 OutputDir=..\..\dist
 OutputBaseFilename=Relay-Setup-x64
 Compression=lzma2
