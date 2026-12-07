@@ -1,5 +1,5 @@
 # CI smoke test of the installer: screenshots of the wizard and the app, then the
-# silent update path that Relay up to 0.2.1 uses.
+# silent update that Relay runs on itself (apps/desktop/src/update.rs).
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $setup = "$PWD\dist\Relay-Setup-x64.exe"
@@ -30,9 +30,9 @@ Start-Sleep 10
 Shot '4-app'
 if (-not (Test-Path "$app\unins000.exe")) { throw 'Relay was not installed' }
 
-# Old-style update while Relay is running.
+# Update while Relay is running.
 Remove-Item "$app\relay.exe"
-Start-Process $setup -ArgumentList "/S /D=$app"
+Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$app"
 Start-Sleep 40
 Copy-Item "$env:TEMP\Setup Log*.txt" screenshots
 if (-not (Test-Path "$app\relay.exe")) { throw 'The silent update did not install' }

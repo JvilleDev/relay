@@ -58,31 +58,6 @@ Filename: "{app}\relay-desktop.exe"; Flags: nowait; Check: WizardSilent
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM relay-desktop.exe"; Flags: runhidden; RunOnceId: "StopRelay"
 
 [Code]
-// Relay up to 0.2.1 updates by running the setup with "/S /D=<folder>".
-// Start over with the equivalent silent switches.
-function InitializeSetup(): Boolean;
-var
-  I, Position, Code: Integer;
-  Tail, Folder: String;
-begin
-  Result := True;
-  for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/S') = 0 then
-      Result := False;
-  if Result then
-    exit;
-  Tail := GetCmdTail;
-  Position := Pos('/D=', Tail);
-  Folder := ExpandConstant('{localappdata}\Programs\Relay');
-  if Position > 0 then
-    Folder := Trim(Copy(Tail, Position + 3, Length(Tail)));
-  StringChangeEx(Folder, '"', '', True);
-  Log('Old-style update. Command line: ' + Tail);
-  if not Exec(ExpandConstant('{srcexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + Folder + '"',
-    '', SW_SHOW, ewNoWait, Code) then
-    Log('Could not start over: ' + SysErrorMessage(Code));
-end;
-
 // Relay lives in the tray. An update gives it time to quit by itself; after
 // that, or on a manual install, it is stopped.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
