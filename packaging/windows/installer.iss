@@ -21,6 +21,8 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 CloseApplications=no
+; Each run leaves "Setup Log <date>.txt" in %TEMP%.
+SetupLogging=yes
 OutputDir=..\..\dist
 OutputBaseFilename=Relay-Setup-x64
 Compression=lzma2
@@ -75,8 +77,10 @@ begin
   if Position > 0 then
     Folder := Trim(Copy(Tail, Position + 3, Length(Tail)));
   StringChangeEx(Folder, '"', '', True);
-  Exec(ExpandConstant('{srcexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + Folder + '"',
-    '', SW_SHOW, ewNoWait, Code);
+  Log('Old-style update. Command line: ' + Tail);
+  if not Exec(ExpandConstant('{srcexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + Folder + '"',
+    '', SW_SHOW, ewNoWait, Code) then
+    Log('Could not start over: ' + SysErrorMessage(Code));
 end;
 
 // Relay lives in the tray. An update gives it time to quit by itself; after

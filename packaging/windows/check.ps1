@@ -34,6 +34,7 @@ if (-not (Test-Path "$app\unins000.exe")) { throw 'Relay was not installed' }
 Remove-Item "$app\relay.exe"
 Start-Process $setup -ArgumentList "/S /D=$app"
 Start-Sleep 40
+Copy-Item "$env:TEMP\Setup Log*.txt" screenshots
 if (-not (Test-Path "$app\relay.exe")) { throw 'The silent update did not install' }
 if (-not (Get-Process relay-desktop -ErrorAction SilentlyContinue)) { throw 'Relay did not restart' }
 Shot '5-after-update'
