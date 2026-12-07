@@ -47,15 +47,14 @@ fn interface_id(d: &hidapi::DeviceInfo) -> String {
 
 fn open_interface(
     predicate: impl Fn(&hidapi::DeviceInfo) -> bool,
-) -> Result<(hidapi::HidApi, hidapi::HidDevice), HidppError> {
+) -> Result<(hidapi::HidApi, crate::link::Link), HidppError> {
     let api = crate::hid_api().map_err(HidppError::Transport)?;
     let info = api
         .device_list()
         .find(|d| predicate(d))
         .ok_or_else(|| HidppError::Transport("supported HID interface not found".into()))?;
-    let device = info
-        .open_device(&api)
-        .map_err(|e| HidppError::Transport(e.to_string()))?;
+    let device =
+        crate::link::Link::open(&api, info).map_err(|e| HidppError::Transport(e.to_string()))?;
     Ok((api, device))
 }
 

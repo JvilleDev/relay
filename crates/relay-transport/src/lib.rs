@@ -156,7 +156,7 @@ pub fn receiver_paired_name(id: &str) -> Result<String, Box<dyn std::error::Erro
                 && d.usage() == 1
         })
         .ok_or("interface not found or unsupported for the receiver pairing query")?;
-    let device = info.open_device(&api)?;
+    let device = link::Link::open(&api, info)?;
     let n = device.write(&relay_logitech::RECEIVER_SLOT_ONE_NAME_REQUEST)?;
     if !complete_hid_write(n, relay_logitech::RECEIVER_SLOT_ONE_NAME_REQUEST.len()) {
         return Err("short HID write".into());
@@ -208,9 +208,9 @@ fn mouse_status_inner(
                 && d.usage() == 1
         })
         .ok_or("receiver interface unavailable")?;
-    let device = info.open_device(&api)?;
+    let device = link::Link::open(&api, info)?;
     fn exchange<T>(
-        device: &hidapi::HidDevice,
+        device: &link::Link,
         request: &[u8],
         parse: impl Fn(&[u8]) -> Option<T>,
     ) -> Result<Option<T>, Box<dyn std::error::Error>> {
@@ -402,6 +402,7 @@ pub mod audio;
 pub mod hidpp;
 
 pub mod hardware;
+mod link;
 
 #[cfg(test)]
 mod write_tests {

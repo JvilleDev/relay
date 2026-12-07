@@ -1674,7 +1674,8 @@ fn main() {
                 window_min_size: Some(size(px(980.), px(600.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Relay".into()),
-                    appears_transparent: true,
+                    // Only macOS keeps its window buttons without a title bar.
+                    appears_transparent: cfg!(target_os = "macos"),
                     traffic_light_position: Some(point(px(18.), px(18.))),
                 }),
                 ..Default::default()

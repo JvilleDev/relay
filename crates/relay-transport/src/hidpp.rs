@@ -193,13 +193,13 @@ impl<T: HidppTransport> HidppSession<T> {
     }
 }
 
-/// HIDAPI-backed transport on a single OS HID interface.
+/// HIDAPI-backed transport on a single HID interface.
 pub struct HidapiTransport {
-    device: hidapi::HidDevice,
+    device: crate::link::Link,
 }
 
 impl HidapiTransport {
-    pub fn new(device: hidapi::HidDevice) -> Self {
+    pub(crate) fn new(device: crate::link::Link) -> Self {
         Self { device }
     }
 }
