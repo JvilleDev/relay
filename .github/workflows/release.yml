@@ -1,11 +1,12 @@
-name: release
+# Builds the Windows installer; scripts/release.sh publishes it with the macOS app.
+name: windows
 
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -29,26 +30,3 @@ jobs:
           name: windows
           path: dist/Relay-Setup-x64.exe
           if-no-files-found: error
-
-  macos:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash packaging/macos/bundle.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/Relay-macos-arm64.zip
-          if-no-files-found: error
-
-  # One step, so "latest" never points at a release missing a platform.
-  publish:
-    needs: [windows, macos]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" Relay-Setup-x64.exe Relay-macos-arm64.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}

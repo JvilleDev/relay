@@ -11,7 +11,7 @@ Download from the [latest release](https://github.com/JvilleDev/relay/releases/l
 
 Installed copies check for a new release at startup and every six hours, and show an **Update to vX.Y.Z** button in the sidebar. `relay-desktop --update` does the same without a window.
 
-To publish a version, commit your changes and run `scripts/release.sh X.Y.Z`.
+To publish a version, commit your changes and run `scripts/release.sh X.Y.Z` on the Mac: it builds the macOS app there, waits for GitHub to build the Windows installer and publishes both.
 
 ## Usage
 
