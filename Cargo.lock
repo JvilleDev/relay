@@ -5971,7 +5971,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "clap",
  "relay-core",
@@ -5982,7 +5982,7 @@ dependencies = [
 
 [[package]]
 name = "relay-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5990,7 +5990,7 @@ dependencies = [
 
 [[package]]
 name = "relay-desktop"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -6006,7 +6006,7 @@ dependencies = [
 
 [[package]]
 name = "relay-logitech"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -6014,7 +6014,7 @@ dependencies = [
 
 [[package]]
 name = "relay-transport"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "cpal",
  "fs2",
