@@ -1,10 +1,10 @@
 name: release
 
-# Tags publish a release. Branches under check/ only build and test.
+# Pushes to main build and test. Tags also publish a release.
 on:
   push:
     tags: ["v*"]
-    branches: ["check/**"]
+    branches: [main]
 
 permissions:
   contents: write
