@@ -90,15 +90,6 @@ fn card() -> Div {
         .bg(rgb(CARD))
 }
 
-fn status(pending: bool, error: &Option<String>) -> Option<Div> {
-    let (text, color) = match (pending, error) {
-        (true, _) => ("Talking to the device…".to_string(), ACCENT),
-        (false, Some(e)) => (e.clone(), RED),
-        _ => return None,
-    };
-    Some(div().text_size(px(12.)).text_color(rgb(color)).child(text))
-}
-
 /// A selectable button in a segmented row.
 fn chip(id: impl Into<SharedString>, selected: bool, enabled: bool) -> Stateful<Div> {
     let chip = div()
@@ -523,12 +514,6 @@ impl Relay {
             // Both spacers collapse when the panel needs scrolling.
             .child(div().flex_1().min_h_0())
             .child(content.flex_shrink_0())
-            .children(
-                device
-                    .status_error
-                    .clone()
-                    .map(|e| muted(e).text_color(rgb(RED))),
-            )
             .when(self.diagnostics, |d| d.child(diagnostics(&device)))
             .child(div().flex_1().min_h_0());
 
@@ -667,8 +652,7 @@ impl Relay {
             ))
             .when(on && self.effect == LedMode::Cycle, |d| {
                 d.child(muted("Cycle runs through every color on its own."))
-            })
-            .children(status(self.lighting.pending, &self.lighting.error));
+            });
 
         div()
             .h_flex()
@@ -927,49 +911,44 @@ impl Relay {
     /// Record a few seconds and play them back on the headset.
     fn test_card(&self, cx: &mut Context<Self>) -> Div {
         let listening = matches!(self.monitor, Some(Ok(_)));
-        let (button, note, error) = match &self.mic_test {
+        let (button, note) = match &self.mic_test {
             MicTest::Idle => (
                 "Record",
                 format!("Record up to {MAX_RECORDING_SECONDS} seconds to hear how you sound."),
-                None,
             ),
             MicTest::Recording => {
                 let seconds = match &self.monitor {
                     Some(Ok(m)) => m.recorded_seconds(),
                     _ => 0.,
                 };
-                ("Stop", format!("Recording… {seconds:.1} s"), None)
+                ("Stop", format!("Recording… {seconds:.1} s"))
             }
             MicTest::Recorded(r) => (
                 "Play",
                 format!("{:.1} s recorded, kept in memory only.", r.seconds()),
-                None,
             ),
-            MicTest::Playing(..) => ("Stop", "Playing on the headset…".into(), None),
-            MicTest::Failed(e) => ("Record", String::new(), Some(e.clone())),
+            MicTest::Playing(..) => ("Stop", "Playing on the headset…".into()),
+            MicTest::Failed(_) => ("Record", String::new()),
         };
         let action = |id: &'static str, label: &'static str| {
             chip(id, false, listening).min_w(px(96.)).child(label)
         };
-        card()
-            .child(title("Microphone test"))
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(action("mic-test", button).when(listening, |c| {
-                        c.on_click(cx.listener(|this, _, _, cx| this.advance_mic_test(cx)))
-                    }))
-                    .when(matches!(self.mic_test, MicTest::Recorded(_)), |d| {
-                        d.child(
-                            action("mic-discard", "Discard")
-                                .on_click(cx.listener(|this, _, _, cx| this.discard_mic_test(cx))),
-                        )
-                    })
-                    .child(muted(note).pl_2()),
-            )
-            .children(status(false, &error))
+        card().child(title("Microphone test")).child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .child(action("mic-test", button).when(listening, |c| {
+                    c.on_click(cx.listener(|this, _, _, cx| this.advance_mic_test(cx)))
+                }))
+                .when(matches!(self.mic_test, MicTest::Recorded(_)), |d| {
+                    d.child(
+                        action("mic-discard", "Discard")
+                            .on_click(cx.listener(|this, _, _, cx| this.discard_mic_test(cx))),
+                    )
+                })
+                .child(muted(note).pl_2()),
+        )
     }
 
     fn volume_card(&self, cx: &mut Context<Self>) -> Div {
@@ -1004,7 +983,6 @@ impl Relay {
                             ),
                     )
             }))
-            .children(status(self.mic.pending, &self.mic.error))
     }
 
     fn microphone_tab(&self, cx: &mut Context<Self>) -> Div {
@@ -1021,8 +999,7 @@ impl Relay {
                     .confirmed
                     .map_or("Unknown".into(), |_| format!("{shown}%")),
                 Slider::new(&self.sidetone_slider).disabled(self.sidetone.confirmed.is_none()),
-            ))
-            .children(status(self.sidetone.pending, &self.sidetone.error));
+            ));
         div()
             .v_flex()
             .gap_4()
@@ -1074,8 +1051,7 @@ impl Relay {
             .child(muted(
                 "How long the headset waits without use before turning off.",
             ))
-            .child(choices)
-            .children(status(self.power_off.pending, &self.power_off.error));
+            .child(choices);
 
         div()
             .v_flex()
@@ -1376,7 +1352,6 @@ impl Relay {
                                 )
                             }),
                     )
-                    .children(status(self.onboard.pending, &self.onboard.error))
             })
             .child(
                 chip("assign-button", true, ready)
@@ -1384,11 +1359,6 @@ impl Relay {
                     .when(ready, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| this.assign_button(cx)))
                     }),
-            )
-            .children(status(self.button_write.pending, &self.button_write.error))
-            .when(
-                self.button_write.confirmed.is_some() && self.button_write.error.is_none(),
-                |d| d.child(muted("Saved to the mouse.")),
             );
         div()
             .v_flex()
@@ -1477,8 +1447,7 @@ impl Relay {
             )
             .when(!self.dpi_stages.is_empty(), |d| {
                 d.child(title("DPI stages")).child(stages)
-            })
-            .children(status(self.dpi.pending, &self.dpi.error));
+            });
 
         let mut rates = div().h_flex().gap_2();
         for &hz in &self.polling_options {
@@ -1506,8 +1475,7 @@ impl Relay {
                     .child(glyph("icons/audio-lines.svg", 18., ACCENT))
                     .child(title("Polling rate")),
             )
-            .child(rates)
-            .children(status(self.polling.pending, &self.polling.error));
+            .child(rates);
 
         let performance = card()
             .child(
@@ -1592,7 +1560,6 @@ impl Relay {
                         (u16::from(i.current_dpi_index) + 1).to_string(),
                     ))
             }))
-            .children(status(self.onboard.pending, &self.onboard.error))
     }
 
     // ----------------------------- other pages ------------------------------
@@ -1637,14 +1604,13 @@ impl Relay {
                         .h_flex()
                         .justify_between()
                         .items_center()
-                        .child(muted(match (&self.update.error, &self.update.confirmed) {
+                        .child(muted(match &self.update.confirmed {
                             _ if !crate::update::supported() => {
                                 "Updates apply to installed copies only".to_string()
                             }
-                            (Some(error), _) => error.clone(),
-                            (None, Some(Some(tag))) => format!("{tag} is available"),
-                            (None, Some(None)) => "Relay is up to date".to_string(),
-                            (None, None) => "Updates".to_string(),
+                            Some(Some(tag)) => format!("{tag} is available"),
+                            Some(None) => "Relay is up to date".to_string(),
+                            None => "Updates".to_string(),
                         }))
                         .child(
                             chip(
@@ -1731,6 +1697,7 @@ fn diagnostics(device: &Peripheral) -> Div {
 impl Render for Relay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_widgets(window, cx);
+        self.sync_toasts(window, cx);
         let main = match self.page {
             Page::Devices => self.device_page(cx),
             Page::Settings => self.settings_page(cx).into_any_element(),

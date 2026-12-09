@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod color;
+mod toast;
 mod tray;
 mod ui;
 mod update;
@@ -37,6 +38,10 @@ const MIC_RETRY: Duration = Duration::from_secs(5);
 const STATE_INTERVAL: Duration = Duration::from_millis(750);
 const CONFIG_INTERVAL: Duration = Duration::from_secs(10);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// Consecutive failed checks before an online device is shown as unreachable.
+/// A wireless device misses the odd reply; showing that would make the battery
+/// and status flicker.
+const MISS_LIMIT: u8 = 3;
 /// First onboard profile sector on the G305.
 const PROFILE_SECTOR: u16 = 1;
 /// Zone 0 stands in for both when the controls are first filled in.
@@ -183,6 +188,9 @@ struct Relay {
     full_scan_due: Instant,
     show_scan_progress: bool,
     error: Option<String>,
+    toasts: toast::Toasts,
+    /// Failed checks in a row, per device that was last seen online.
+    misses: HashMap<String, u8>,
 
     page: Page,
     diagnostics: bool,
@@ -402,6 +410,8 @@ impl Relay {
             full_scan_due: Instant::now(),
             show_scan_progress: false,
             error: None,
+            toasts: toast::Toasts::default(),
+            misses: HashMap::new(),
             page: Page::Devices,
             diagnostics: false,
             active_tab: 0,
@@ -771,6 +781,23 @@ impl Relay {
                 match result {
                     Ok(mut devices) => {
                         this.error = None;
+                        for device in &mut devices {
+                            let seen_online = this.devices.iter().find(|prior| {
+                                prior.id == device.id && prior.connection == Connection::Online
+                            });
+                            match seen_online {
+                                Some(prior) if device.connection == Connection::Unknown => {
+                                    let misses = this.misses.entry(device.id.clone()).or_insert(0);
+                                    *misses += 1;
+                                    if *misses < MISS_LIMIT {
+                                        *device = prior.clone();
+                                    }
+                                }
+                                _ => {
+                                    this.misses.remove(&device.id);
+                                }
+                            }
+                        }
                         for prior in &this.devices {
                             if !devices.iter().any(|d| d.id == prior.id) {
                                 let mut missing = prior.clone();
@@ -825,6 +852,17 @@ impl Relay {
                     .update(cx, |this, cx| {
                         if let Some(device) = this.devices.iter_mut().find(|device| device.id == id)
                         {
+                            if connection == Connection::Unknown
+                                && device.connection == Connection::Online
+                            {
+                                let misses = this.misses.entry(id.clone()).or_insert(0);
+                                *misses += 1;
+                                if *misses < MISS_LIMIT {
+                                    return;
+                                }
+                            } else {
+                                this.misses.remove(&id);
+                            }
                             if device.connection == connection && device.status_error == error {
                                 return;
                             }
@@ -1338,6 +1376,7 @@ impl Relay {
                 }
                 if result.is_ok() {
                     this.button_draft = None;
+                    this.toasts.success("button-saved", "Saved to the mouse.");
                 }
                 this.button_write.finish(result)
             },
@@ -1547,6 +1586,38 @@ impl Relay {
     // ---------------------------- widget sync ------------------------------
 
     /// Push hardware results into widgets; needs a `Window`, so runs in render.
+    /// Turn every control's error into a toast. Nothing about a failure is
+    /// drawn in the page, so the layout never shifts when one appears.
+    fn sync_toasts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fields: [(&str, &Option<String>); 9] = [
+            ("lighting", &self.lighting.error),
+            ("mic-level", &self.mic.error),
+            ("sidetone", &self.sidetone.error),
+            ("power-off", &self.power_off.error),
+            ("onboard", &self.onboard.error),
+            ("button-write", &self.button_write.error),
+            ("dpi", &self.dpi.error),
+            ("polling", &self.polling.error),
+            ("update", &self.update.error),
+        ];
+        for (key, error) in fields {
+            self.toasts.sync(key, error.as_deref());
+        }
+        self.toasts.sync("scan", self.error.as_deref());
+        let mic_error = match &self.mic_test {
+            MicTest::Failed(e) => Some(e.as_str()),
+            _ => None,
+        };
+        self.toasts.sync("mic-test", mic_error);
+        for device in &self.devices {
+            self.toasts.sync(
+                format!("device:{}", device.id),
+                device.status_error.as_deref(),
+            );
+        }
+        self.toasts.flush(window, cx);
+    }
+
     fn sync_widgets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.dpi_range_resync) {
             let (min, max) = self.dpi_bounds();

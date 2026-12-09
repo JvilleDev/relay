@@ -83,9 +83,13 @@ impl DeviceDiscovery for HidDiscovery {
     }
 }
 
+/// Tries per battery query, and how long each waits for its reply.
+const G733_ATTEMPTS: usize = 3;
+const G733_REPLY_WINDOW: std::time::Duration = std::time::Duration::from_millis(700);
+
 /// Query the documented G733 battery interface, serialized across Relay processes.
 pub fn g733_battery(id: &str) -> Result<relay_logitech::Battery, Box<dyn std::error::Error>> {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     let _lock = acquire_device_lock()?;
     let api = crate::hid_api()?;
     let matched = api
@@ -109,23 +113,30 @@ pub fn g733_battery(id: &str) -> Result<relay_logitech::Battery, Box<dyn std::er
         })
         .ok_or("interface not found or unsupported for the G733 battery query")?;
     let device = matched.open_device(&api)?;
-    let written = device.write(&relay_logitech::G733_BATTERY_REQUEST)?;
-    if !complete_hid_write(written, relay_logitech::G733_BATTERY_REQUEST.len()) {
-        return Err("short HID write".into());
-    }
-    let deadline = Instant::now() + Duration::from_secs(2);
     let mut response = [0u8; 64];
-    while Instant::now() < deadline {
-        let size = device.read_timeout(&mut response, 250)?;
-        if size == 0 {
-            continue;
+    // The headset now and then ignores a request (it is waking up, or busy
+    // with audio). Asking again a moment later almost always works, so one
+    // missed reply must not count as a failure.
+    for _ in 0..G733_ATTEMPTS {
+        // Drop anything stale so an old reply cannot answer this request.
+        while device.read_timeout(&mut response, 0)? > 0 {}
+        let written = device.write(&relay_logitech::G733_BATTERY_REQUEST)?;
+        if !complete_hid_write(written, relay_logitech::G733_BATTERY_REQUEST.len()) {
+            return Err("short HID write".into());
         }
-        match relay_logitech::decode_g733_battery(&response[..size]) {
-            Ok(battery) => return Ok(battery),
-            Err(relay_logitech::ProtocolError::Offline) => {
-                return Err("headset is disconnected or unavailable".into());
+        let deadline = Instant::now() + G733_REPLY_WINDOW;
+        while Instant::now() < deadline {
+            let size = device.read_timeout(&mut response, 100)?;
+            if size == 0 {
+                continue;
             }
-            Err(relay_logitech::ProtocolError::InvalidResponse) => continue,
+            match relay_logitech::decode_g733_battery(&response[..size]) {
+                Ok(battery) => return Ok(battery),
+                Err(relay_logitech::ProtocolError::Offline) => {
+                    return Err("headset is disconnected or unavailable".into());
+                }
+                Err(relay_logitech::ProtocolError::InvalidResponse) => continue,
+            }
         }
     }
     Err("timed out waiting for a matching headset battery response".into())
