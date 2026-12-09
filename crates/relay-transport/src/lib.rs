@@ -372,6 +372,13 @@ pub fn refresh_connection(
     }
 }
 
+/// True when another holder has the lock. On Windows contention is
+/// `ERROR_LOCK_VIOLATION` (33), which Rust does not map to `WouldBlock`.
+pub(crate) fn lock_is_contended(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::WouldBlock
+        || error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+}
+
 /// Serialize Relay processes without treating brief overlap as a device failure.
 fn acquire_device_lock() -> Result<std::fs::File, Box<dyn std::error::Error>> {
     use fs2::FileExt;
@@ -386,9 +393,7 @@ fn acquire_device_lock() -> Result<std::fs::File, Box<dyn std::error::Error>> {
     loop {
         match lock.try_lock_exclusive() {
             Ok(()) => return Ok(lock),
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-            {
+            Err(error) if lock_is_contended(&error) && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(error) => {
