@@ -6001,6 +6001,8 @@ dependencies = [
  "relay-core",
  "relay-logitech",
  "relay-transport",
+ "serde",
+ "serde_json",
  "windows-sys 0.61.2",
 ]
 

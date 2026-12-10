@@ -206,8 +206,8 @@ impl G305 {
         }
         // 0x8060 V0 on this hardware rejects a nonzero software id on set
         // (HID++ 0x02); send bare address 0x20 like libratbag.
-        // Some G305 firmware rejects rate changes while in onboard mode;
-        // switch to host mode and retry once. Persistent onboard editing is separate.
+        // In onboard mode the rate belongs to the profile. Switching to host mode
+        // to set it would stop every button assignment from working.
         let onboard_mode_before = {
             let ob = self
                 .session
@@ -224,7 +224,9 @@ impl G305 {
                 None => None,
             }
         };
-        let first_result = {
+        if onboard_mode_before == Some(h::ONBOARD_MODE_ONBOARD) {
+            self.edit_profile(|profile| profile[0] = ms)?;
+        } else {
             let s = self.session();
             let req = [
                 h::REPORT_SHORT,
@@ -235,37 +237,7 @@ impl G305 {
                 0,
                 0,
             ];
-            s.exchange(&req)
-        };
-        match first_result {
-            Ok(_) => {}
-            Err(HidppError::Hidpp { code: 0x02, .. }) if onboard_mode_before == Some(1) => {
-                if let Some(of) = self
-                    .session
-                    .feature(h::feature::ONBOARD_PROFILES)
-                    .ok()
-                    .flatten()
-                {
-                    let s = self.session();
-                    s.exchange(&h::onboard_mode_set_request(
-                        s.device_index(),
-                        of,
-                        h::ONBOARD_MODE_HOST,
-                    ))?;
-                }
-                let s = self.session();
-                let req2 = [
-                    h::REPORT_SHORT,
-                    s.device_index(),
-                    feature,
-                    h::rate_fn::SET,
-                    ms,
-                    0,
-                    0,
-                ];
-                s.exchange(&req2)?;
-            }
-            Err(e) => return Err(e),
+            s.exchange(&req)?;
         }
         let s = self.session();
         let params = s.exchange(&h::rate_get_request(s.device_index(), feature, 0))?;
@@ -377,8 +349,19 @@ impl G305 {
             ));
         }
         if info.onboard_mode != h::ONBOARD_MODE_ONBOARD {
+            self.set_onboard_mode(true)?;
+        }
+        let offset = 32 + button * 4;
+        self.edit_profile(|profile| profile[offset..offset + 4].copy_from_slice(&binding))
+    }
+
+    /// Change bytes of the onboard profile and make the mouse use the result.
+    /// Nothing is written when the profile already says so.
+    fn edit_profile(&mut self, edit: impl FnOnce(&mut [u8])) -> Result<(), HidppError> {
+        let info = self.onboard_info()?;
+        if info.description.memory_model_id != 1 || info.description.profile_format_id != 3 {
             return Err(HidppError::InvalidResponse(
-                "Enable onboard memory before changing button assignments".into(),
+                "unsupported profile format".into(),
             ));
         }
         let (directory, valid) = self.onboard_profile_raw(0)?;
@@ -400,8 +383,11 @@ impl G305 {
                 "Profile checksum is invalid; no changes were made".into(),
             ));
         }
-        let offset = 32 + button * 4;
-        profile[offset..offset + 4].copy_from_slice(&binding);
+        let before = profile.clone();
+        edit(&mut profile);
+        if profile == before {
+            return Ok(());
+        }
         let end = profile.len();
         let crc = h::crc_ccitt(&profile[..end - 2]);
         profile[end - 2..].copy_from_slice(&crc.to_be_bytes());
@@ -441,6 +427,29 @@ impl G305 {
             return Err(HidppError::InvalidResponse(
                 "Profile readback did not match the requested change".into(),
             ));
+        }
+        self.reload_profile(sector)
+    }
+
+    /// The mouse keeps a working copy of its profile; without this a saved
+    /// change only takes effect after switching the mouse off and on.
+    fn reload_profile(&mut self, sector: u16) -> Result<(), HidppError> {
+        let feature = self.onboard_feature()?;
+        let s = self.session();
+        let [high, low] = sector.to_be_bytes();
+        let request = [
+            h::REPORT_SHORT,
+            s.device_index(),
+            feature,
+            h::onboard_fn::SET_CURRENT_PROFILE,
+            high,
+            low,
+            0,
+        ];
+        if s.exchange(&request).is_err() {
+            // Leaving and re-entering onboard mode loads it too.
+            self.set_onboard_mode(false)?;
+            self.set_onboard_mode(true)?;
         }
         Ok(())
     }

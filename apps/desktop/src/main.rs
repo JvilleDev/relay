@@ -3,6 +3,7 @@
 
 mod autostart;
 mod color;
+mod settings;
 mod toast;
 mod tray;
 mod ui;
@@ -194,6 +195,12 @@ struct Relay {
     misses: HashMap<String, u8>,
     /// Whether Relay is registered to open at login.
     autostart: bool,
+    /// What the user chose, applied again whenever a device shows up.
+    settings: settings::Settings,
+    /// Devices already given their settings since they came online, and the
+    /// failed tries for those that have not.
+    restored: HashMap<String, u8>,
+    restoring: bool,
 
     page: Page,
     diagnostics: bool,
@@ -416,6 +423,9 @@ impl Relay {
             toasts: toast::Toasts::default(),
             misses: HashMap::new(),
             autostart: autostart::enabled(),
+            settings: settings::Settings::load(),
+            restored: HashMap::new(),
+            restoring: false,
             page: Page::Devices,
             diagnostics: false,
             active_tab: 0,
@@ -566,6 +576,7 @@ impl Relay {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.restore_settings(cx);
         if self.busy {
             return;
         }
@@ -835,6 +846,7 @@ impl Relay {
                     } else {
                         BATTERY_INTERVAL
                     };
+                this.restore_settings(cx);
                 this.load_if_needed(cx);
                 cx.notify();
             });
@@ -950,6 +962,67 @@ impl Relay {
         .detach();
     }
 
+    /// Remember a choice that reached the device.
+    fn remember(&mut self, change: impl FnOnce(&mut settings::Settings)) {
+        change(&mut self.settings);
+        let error = self.settings.save().err();
+        self.toasts.sync("settings", error.as_deref());
+    }
+
+    /// Give each device that just came online the saved settings, one at a time.
+    fn restore_settings(&mut self, cx: &mut Context<Self>) {
+        const TRIES: u8 = 3;
+        const DONE: u8 = u8::MAX;
+        let devices = &self.devices;
+        self.restored.retain(|id, _| {
+            devices
+                .iter()
+                .any(|d| &d.id == id && d.connection == Connection::Online)
+        });
+        if self.restoring {
+            return;
+        }
+        let Some(device) = self.devices.iter().find(|d| {
+            d.connection == Connection::Online
+                && (is_g305(d) || is_g733(d))
+                && self.restored.get(&d.id).is_none_or(|&tries| tries < TRIES)
+        }) else {
+            return;
+        };
+        let (id, mouse) = (device.id.clone(), is_g305(device));
+        let nothing_saved = if mouse {
+            self.settings.mouse == settings::Mouse::default()
+        } else {
+            self.settings.headset == settings::Headset::default()
+        };
+        if nothing_saved {
+            self.restored.insert(id, DONE);
+            return;
+        }
+        self.restoring = true;
+        let done = move |this: &mut Self, result: Result<(), String>, cx: &mut Context<Self>| {
+            this.restoring = false;
+            let tries = this.restored.get(&id).copied().unwrap_or(0);
+            let tries = if result.is_ok() { DONE } else { tries + 1 };
+            this.restored.insert(id.clone(), tries);
+            let error = result
+                .err()
+                .map(|e| format!("Could not restore your settings: {e}"));
+            this.toasts.sync("restore", error.as_deref());
+            // Read everything back so the controls show what is applied.
+            this.loaded = None;
+            this.config_due = Instant::now();
+            this.load_if_needed(cx);
+        };
+        if mouse {
+            let saved = self.settings.mouse.clone();
+            self.run(cx, G305::open, move |dev| saved.apply(dev), done);
+        } else {
+            let saved = self.settings.headset.clone();
+            self.run(cx, G733::open, move |dev| saved.apply(dev), done);
+        }
+    }
+
     fn load_if_needed(&mut self, cx: &mut Context<Self>) {
         let Some(device) = self.selected_device() else {
             return;
@@ -1053,7 +1126,12 @@ impl Relay {
             cx,
             G733::open,
             move |dev| dev.set_power_off_minutes(minutes),
-            |this, result, _| this.power_off.finish(result),
+            |this, result, _| {
+                if let Ok(minutes) = result {
+                    this.remember(|s| s.headset.power_off = Some(minutes));
+                }
+                this.power_off.finish(result)
+            },
         );
         cx.notify();
     }
@@ -1264,10 +1342,22 @@ impl Relay {
                 None => dev.sync_lighting(l.mode, l.color, l.speed, l.brightness),
             },
             move |this, result, cx| {
+                if result.is_ok() {
+                    let light = settings::Light::new(l.mode, l.color, l.speed, l.brightness);
+                    this.remember_light(zone, light);
+                }
                 this.lighting.finish(result.map(|()| l));
                 this.restore_lighting(cx);
             },
         );
+    }
+
+    fn remember_light(&mut self, zone: Option<u8>, light: settings::Light) {
+        self.remember(|s| {
+            for zone in zone.map_or(vec![0, 1], |zone| vec![zone]) {
+                s.headset.lighting.insert(zone, light);
+            }
+        });
     }
 
     /// After a failed write, put the controls back on the last applied values.
@@ -1303,7 +1393,10 @@ impl Relay {
                 }
             },
             move |this, result, _| match result {
-                Ok(()) => this.lighting.pending = false,
+                Ok(()) => {
+                    this.lighting.pending = false;
+                    this.remember_light(zone, settings::Light::off());
+                }
                 Err(e) => {
                     this.lighting_on = previous;
                     this.lighting.fail(e);
@@ -1355,7 +1448,12 @@ impl Relay {
             cx,
             G733::open,
             move |dev| dev.set_sidetone(level).map(|()| level),
-            |this, result, _| this.sidetone.finish(result),
+            |this, result, _| {
+                if let Ok(level) = result {
+                    this.remember(|s| s.headset.sidetone = Some(level));
+                }
+                this.sidetone.finish(result)
+            },
         );
     }
 
@@ -1368,21 +1466,32 @@ impl Relay {
         self.button_capture = false;
         let button = self.button_index;
         self.button_write.start();
+        let dpi = self.settings.mouse.dpi;
         self.run(
             cx,
             G305::open,
-            move |dev| dev.set_button_keyboard(button, binding),
-            move |this, result, _| {
-                if result.is_ok()
-                    && let Some(value) = this.button_bindings.get_mut(button)
-                {
-                    *value = binding;
+            move |dev| {
+                dev.set_button_keyboard(button, binding)?;
+                // Reloading the profile put DPI back to the profile's own.
+                if let Some(dpi) = dpi {
+                    dev.set_dpi(dpi)?;
                 }
-                if result.is_ok() {
+                dev.onboard_info()
+            },
+            move |this, result, _| {
+                if let Ok(onboard) = &result {
+                    if let Some(value) = this.button_bindings.get_mut(button) {
+                        *value = binding;
+                    }
+                    this.onboard.ok(onboard.clone());
+                    this.remember(|s| {
+                        s.mouse.onboard = Some(true);
+                        s.mouse.buttons.insert(button, binding);
+                    });
                     this.button_draft = None;
                     this.toasts.success("button-saved", "Saved to the mouse.");
                 }
-                this.button_write.finish(result)
+                this.button_write.finish(result.map(|_| ()))
             },
         );
         cx.notify();
@@ -1543,6 +1652,9 @@ impl Relay {
             move |dev| dev.set_dpi(requested),
             |this, result, cx| {
                 this.dpi_inflight = None;
+                if let Ok(dpi) = result {
+                    this.remember(|s| s.mouse.dpi = Some(dpi));
+                }
                 this.dpi.finish(result);
                 if let Some(next) = this.dpi_queued.take() {
                     this.apply_dpi(next, cx);
@@ -1554,17 +1666,21 @@ impl Relay {
 
     fn apply_polling_rate(&mut self, hz: u32, cx: &mut Context<Self>) {
         self.polling.start();
+        let dpi = self.settings.mouse.dpi;
         self.run(
             cx,
             G305::open,
             move |dev| {
                 let rate = dev.set_polling_rate(hz)?;
-                // Changing the rate can switch the mouse to host mode.
+                if let Some(dpi) = dpi {
+                    dev.set_dpi(dpi)?;
+                }
                 Ok((rate, dev.onboard_info().map_err(|e| e.to_string())))
             },
             |this, result, _| match result {
                 Ok((rate, onboard)) => {
                     this.polling.ok(rate);
+                    this.remember(|s| s.mouse.polling = Some(rate));
                     this.onboard.finish(onboard);
                 }
                 Err(e) => this.polling.fail(e),
@@ -1582,7 +1698,12 @@ impl Relay {
                 dev.set_onboard_mode(onboard)?;
                 dev.onboard_info()
             },
-            |this, result, _| this.onboard.finish(result),
+            move |this, result, _| {
+                if result.is_ok() {
+                    this.remember(|s| s.mouse.onboard = Some(onboard));
+                }
+                this.onboard.finish(result)
+            },
         );
         cx.notify();
     }

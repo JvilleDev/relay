@@ -83,7 +83,7 @@ G HUB showed no equalizer for this headset. When it starts, G HUB writes its own
 | Add/remove/edit stages | AWAITING-HW | onboard profile write + CRC-CCITT implemented; **not physically verified**; hardware-limited. |
 | Polling rate read | VERIFIED | `0x8060 fn0x10`, ms→Hz; **1000 Hz**. |
 | Polling rate list | VERIFIED | `fn0x00` bitmask; **[1000,500,250,125]**. |
-| Polling rate set | VERIFIED | `fn0x20` ms; validated; readback; **requires host mode** (auto-switches on `0x02`; onboard then restores profile rate); restored. |
+| Polling rate set | AWAITING-HW | In onboard mode the rate is written to the profile (byte 0) and the profile reloaded, so button assignments keep working. In host mode `fn0x20` ms, validated, readback (verified). |
 | Performance mode | RESEARCH | `0x8090 MODE STATUS v1` present; semantics unknown; nothing applied. |
 | OS cursor acceleration | n/a | untouched; hardware DPI only. |
 

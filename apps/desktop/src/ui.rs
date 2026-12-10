@@ -1298,13 +1298,7 @@ impl Relay {
                     }),
             );
         }
-        let onboard_enabled = self
-            .onboard
-            .confirmed
-            .as_ref()
-            .is_some_and(|info| info.onboard_mode == ONBOARD_MODE_ONBOARD);
-        let ready =
-            enabled && onboard_enabled && self.button_draft.is_some() && !self.button_capture;
+        let ready = enabled && self.button_draft.is_some() && !self.button_capture;
         let editor = div()
             .v_flex()
             .w(px(340.))
@@ -1341,18 +1335,6 @@ impl Relay {
                     .child(title("Mouse actions"))
                     .child(actions),
             )
-            .when(!onboard_enabled, |d| {
-                d.child(muted("Enable onboard memory to save assignments."))
-                    .child(
-                        chip("enable-onboard-for-buttons", false, !self.onboard.pending)
-                            .child("Enable onboard memory")
-                            .when(!self.onboard.pending, |d| {
-                                d.on_click(
-                                    cx.listener(|this, _, _, cx| this.set_onboard_mode(true, cx)),
-                                )
-                            }),
-                    )
-            })
             .child(
                 chip("assign-button", true, ready)
                     .child("Save assignment")
