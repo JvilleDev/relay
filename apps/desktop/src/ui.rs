@@ -31,8 +31,9 @@ const G305_BUTTONS: [(&str, f32, f32); 6] = [
     ("Primary click", 0.40, 0.255),
     ("Secondary click", 0.60, 0.255),
     ("Wheel click", 0.50, 0.215),
-    ("Front side", 0.31, 0.40),
+    // Profile order is G4 (back) then G5 (forward): rear button first.
     ("Rear side", 0.31, 0.54),
+    ("Front side", 0.31, 0.40),
     ("DPI button", 0.50, 0.365),
 ];
 

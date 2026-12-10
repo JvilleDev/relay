@@ -102,7 +102,7 @@ G HUB showed no equalizer for this headset. When it starts, G HUB writes its own
 ## G305 — Buttons (P1)
 | Feature | Status | Notes |
 |---|---|---|
-| Six buttons listed | VERIFIED | left,right,middle,DPI,forward,back (onboard button_count=6). |
+| Six buttons listed | VERIFIED | profile order assumed left, right, middle, back (rear side), forward (front side), DPI; button_count=6 verified, order not verified on hardware. |
 | Keyboard shortcuts | AWAITING-HW | Onboard profile keyboard bindings, with modifiers, for existing valid writable profiles; requires onboard mode and hardware validation. |
 | Multimedia/DPI-switch/disable | RESEARCH | protocol-level via onboard; not implemented. |
 | Host software remapping | OS | separate platform API; not mixed with hardware. |
