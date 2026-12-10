@@ -1572,6 +1572,33 @@ impl Relay {
                         .h_flex()
                         .justify_between()
                         .items_center()
+                        .child(muted(if crate::autostart::supported() {
+                            "Open at login, in the tray"
+                        } else {
+                            "Open at login applies to installed copies only"
+                        }))
+                        .child(
+                            Switch::new("autostart")
+                                .checked(self.autostart)
+                                .disabled(!crate::autostart::supported())
+                                .accessibility_label("Open at login")
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    match crate::autostart::set(*on) {
+                                        Ok(()) => {
+                                            this.autostart = *on;
+                                            this.toasts.sync("autostart", None);
+                                        }
+                                        Err(error) => this.toasts.sync("autostart", Some(&error)),
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .justify_between()
+                        .items_center()
                         .child(muted("Show raw HID diagnostics on device pages"))
                         .child(
                             Switch::new("diagnostics")

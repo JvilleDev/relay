@@ -47,6 +47,8 @@ Type: files; Name: "{app}\uninstall.exe"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay"; ValueType: none; Flags: deletekey
+; Relay writes this when "Open at login" is switched on.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Relay"; ValueType: none; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\relay-desktop.exe"; Description: "{cm:LaunchProgram,Relay}"; Flags: nowait postinstall skipifsilent

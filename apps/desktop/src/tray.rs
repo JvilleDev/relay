@@ -27,6 +27,12 @@ mod imp {
                 app.unhide(None);
                 #[allow(deprecated)] // `activate` needs macOS 14.
                 app.activateIgnoringOtherApps(true);
+                // A window created hidden at login has never been on screen.
+                for window in app.windows() {
+                    if window.canBecomeMainWindow() {
+                        window.makeKeyAndOrderFront(None);
+                    }
+                }
             }
         }
     );

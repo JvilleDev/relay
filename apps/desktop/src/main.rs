@@ -1,6 +1,7 @@
 // No console window behind the app in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod color;
 mod toast;
 mod tray;
@@ -191,6 +192,8 @@ struct Relay {
     toasts: toast::Toasts,
     /// Failed checks in a row, per device that was last seen online.
     misses: HashMap<String, u8>,
+    /// Whether Relay is registered to open at login.
+    autostart: bool,
 
     page: Page,
     diagnostics: bool,
@@ -412,6 +415,7 @@ impl Relay {
             error: None,
             toasts: toast::Toasts::default(),
             misses: HashMap::new(),
+            autostart: autostart::enabled(),
             page: Page::Devices,
             diagnostics: false,
             active_tab: 0,
@@ -1731,12 +1735,17 @@ fn main() {
         }
         return;
     }
+    let hidden = std::env::args().any(|arg| arg == autostart::HIDDEN_FLAG);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
-        .run(|cx| {
+        .run(move |cx| {
             gpui_kit::init(cx);
             apply_theme(cx);
+            let in_tray = tray::install();
+            let start_hidden = hidden && in_tray;
             let options = WindowOptions {
+                show: !start_hidden,
+                focus: !start_hidden,
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
                     size(px(1380.), px(780.)),
@@ -1751,7 +1760,6 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            let in_tray = tray::install();
             if let Err(error) = gpui_kit::open_window(options, cx, move |window, cx| {
                 if in_tray {
                     // Closing only hides: sidetone and the rest keep running.
@@ -1763,6 +1771,10 @@ fn main() {
                 cx.new(|cx| Relay::new(window, cx))
             }) {
                 eprintln!("Could not open Relay window: {error}");
+            }
+            if start_hidden {
+                // Tray icon only: no Dock or taskbar entry either.
+                cx.defer(|_| tray::hide());
             }
         });
 }
