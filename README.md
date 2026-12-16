@@ -44,6 +44,14 @@ cargo run -p relay-desktop
 
 On macOS and Windows, closing the window leaves Relay running behind its menu bar or notification-area icon; use that menu to reopen or quit it. Windows behavior still needs runtime testing.
 
+While it runs, Relay notifies when a device connects or disconnects and when a battery reaches 20% and 10% (Windows notifications; on macOS through `osascript`, so they appear as Script Editor's). Windows only:
+
+- The tray icon's tooltip and menu list devices and batteries, and offer the system microphone mute, the mouse DPI and pending updates.
+- An overlay names the G305 side buttons, DPI changes and buttons assigned to shortcuts. It reads them with Raw Input and ignores every other device. Exclusive fullscreen games cover it.
+- A badge stays on screen while the G733 microphone is muted. The headset button is only visible in the audio, so Relay keeps the microphone open and Windows shows it as in use.
+
+Each of these can be switched off in Settings.
+
 For desktop development, run `./watch.sh`. It builds and opens Relay, then rebuilds and restarts it after Rust or Cargo files change. The previous window stays open if a rebuild fails. Press Ctrl-C to stop the watcher and close the app. The script requires Python 3 and Cargo.
 
 IDs identify OS interfaces, not physical devices, and may change after reconnect. Several entries may represent one device. The desktop gear overview groups the G733 headset and charger endpoints under one model and shows each other Logitech USB product ID separately. Select a tile to inspect its interfaces, or select Rescan to refresh discovery. The product illustrations are representative, and a tile identifies a model reported by the OS. The G305 reports battery percentage; the G733 reports battery voltage and charge state; Relay displays a voltage-derived estimated percentage. Receiver pairing metadata can be queried on the matching c53f interface. Other interfaces remain unsupported. CLI hardware queries are serialized among Relay processes; third-party tools do not participate in that lock.

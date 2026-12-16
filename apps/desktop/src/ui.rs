@@ -1547,8 +1547,69 @@ impl Relay {
 
     // ----------------------------- other pages ------------------------------
 
+    /// A switch for one of the alerts, saved as it is flipped.
+    fn alert_row(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        on: bool,
+        set: fn(&mut crate::settings::Alerts, bool),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .h_flex()
+            .justify_between()
+            .items_center()
+            .child(muted(label))
+            .child(
+                Switch::new(id)
+                    .checked(on)
+                    .accessibility_label(label)
+                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                        this.remember(|s| set(&mut s.alerts, *on));
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn alerts_card(&self, cx: &mut Context<Self>) -> Div {
+        let alerts = &self.settings.alerts;
+        card()
+            .child(title("Notifications"))
+            .child(self.alert_row(
+                "alert-connection",
+                "When a device connects or disconnects",
+                alerts.connection,
+                |a, on| a.connection = on,
+                cx,
+            ))
+            .child(self.alert_row(
+                "alert-battery",
+                "When a battery reaches 20% and 10%",
+                alerts.battery,
+                |a, on| a.battery = on,
+                cx,
+            ))
+            .when(cfg!(target_os = "windows"), |card| {
+                card.child(self.alert_row(
+                    "alert-buttons",
+                    "Show mouse side, DPI and shortcut buttons on screen",
+                    alerts.buttons,
+                    |a, on| a.buttons = on,
+                    cx,
+                ))
+                .child(self.alert_row(
+                    "alert-mute",
+                    "Show when the microphone is muted (keeps it in use)",
+                    alerts.mute,
+                    |a, on| a.mute = on,
+                    cx,
+                ))
+            })
+    }
+
     fn settings_page(&self, cx: &mut Context<Self>) -> Div {
-        page("Settings").child(
+        page("Settings").child(self.alerts_card(cx)).child(
             card()
                 .child(
                     div()

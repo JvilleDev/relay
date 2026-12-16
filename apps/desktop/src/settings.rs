@@ -14,6 +14,30 @@ use std::{collections::BTreeMap, path::PathBuf};
 pub struct Settings {
     pub mouse: Mouse,
     pub headset: Headset,
+    pub alerts: Alerts,
+}
+
+/// What Relay says while it runs in the tray. Everything is on until switched off.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Alerts {
+    pub connection: bool,
+    pub battery: bool,
+    /// On-screen display of mouse button presses (Windows).
+    pub buttons: bool,
+    /// On-screen "microphone muted" badge (Windows). Keeps the microphone open.
+    pub mute: bool,
+}
+
+impl Default for Alerts {
+    fn default() -> Self {
+        Self {
+            connection: true,
+            battery: true,
+            buttons: true,
+            mute: true,
+        }
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]

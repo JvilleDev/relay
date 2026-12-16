@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod background;
 mod color;
+mod events;
 mod settings;
 mod toast;
 mod tray;
@@ -201,6 +203,13 @@ struct Relay {
     /// failed tries for those that have not.
     restored: HashMap<String, u8>,
     restoring: bool,
+
+    /// A first scan has finished, so changes from here on are news.
+    scanned: bool,
+    watcher: events::Watcher,
+    /// What the tray was last told.
+    tray_status: tray::Status,
+    mute_due: Instant,
 
     page: Page,
     diagnostics: bool,
@@ -426,6 +435,10 @@ impl Relay {
             settings: settings::Settings::load(),
             restored: HashMap::new(),
             restoring: false,
+            scanned: false,
+            watcher: events::Watcher::default(),
+            tray_status: tray::Status::default(),
+            mute_due: Instant::now(),
             page: Page::Devices,
             diagnostics: false,
             active_tab: 0,
@@ -533,6 +546,13 @@ impl Relay {
                 .spawn(async { update::check() })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // Say so once per release, not at every check.
+                if let Ok(Some(tag)) = &result
+                    && this.update.confirmed.as_ref() != Some(&Some(tag.clone()))
+                    && tray::hidden()
+                {
+                    tray::notify("Relay update", &format!("{tag} is available"));
+                }
                 this.update.finish(result);
                 cx.notify();
             });
@@ -685,6 +705,15 @@ impl Relay {
                 profile,
             } => {
                 if let Some(value) = dpi {
+                    // The DPI button sends nothing to the computer: a change that
+                    // Relay did not make is how it shows.
+                    let by_relay = selected && self.dpi.confirmed == Some(value);
+                    if state.dpi.is_some_and(|old| old != value)
+                        && !by_relay
+                        && self.settings.alerts.buttons
+                    {
+                        tray::flash(&format!("DPI {value}"));
+                    }
                     state.dpi = Some(value);
                     if selected
                         && !self.dpi.pending
@@ -792,6 +821,7 @@ impl Relay {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
+                this.scanned = true;
                 this.show_scan_progress = false;
                 match result {
                     Ok(mut devices) => {
@@ -1005,6 +1035,10 @@ impl Relay {
             let tries = this.restored.get(&id).copied().unwrap_or(0);
             let tries = if result.is_ok() { DONE } else { tries + 1 };
             this.restored.insert(id.clone(), tries);
+            // The DPI just restored is not a press of the DPI button.
+            if let Some(state) = this.state.get_mut(&id) {
+                state.dpi = None;
+            }
             let error = result
                 .err()
                 .map(|e| format!("Could not restore your settings: {e}"));
@@ -1185,7 +1219,15 @@ impl Relay {
     /// only plays it while the microphone is in use.
     fn microphone_needed(&self) -> bool {
         self.microphone_visible()
-            || (self.headset_online() && self.sidetone.confirmed.is_some_and(|level| level > 0))
+            || (self.headset_online()
+                && (self.mute_badge_wanted()
+                    || self.sidetone.confirmed.is_some_and(|level| level > 0)))
+    }
+
+    /// The headset button is only visible in the audio itself, so the badge
+    /// needs the microphone open. Windows only, like the badge.
+    fn mute_badge_wanted(&self) -> bool {
+        cfg!(target_os = "windows") && self.settings.alerts.mute
     }
 
     /// Sidetone has to be known even if the headset page is never opened, and
@@ -1211,6 +1253,7 @@ impl Relay {
             cx.quit();
             return;
         }
+        self.serve_tray(cx);
         self.track_sidetone(cx);
         let visible = self.microphone_visible();
         if !visible {
@@ -1220,12 +1263,12 @@ impl Relay {
             {
                 drop(monitor.stop_recording());
             }
-            self.mic_signal = None;
             self.mic_peak = 0.;
             self.mic_test = MicTest::Idle;
         }
         if !self.microphone_needed() {
             self.monitor = None;
+            self.mic_signal = None;
             return;
         }
         match &self.monitor {
@@ -1235,10 +1278,12 @@ impl Relay {
             }
             _ => {}
         }
+        let monitor = self.monitor.as_ref().and_then(|m| m.as_ref().ok());
         if !visible {
+            // The badge follows the signal with the tab closed.
+            self.mic_signal = monitor.map(Monitor::signal);
             return;
         }
-        let monitor = self.monitor.as_ref().and_then(|m| m.as_ref().ok());
         let signal = monitor.map(Monitor::signal);
         let peak = monitor
             .map_or(0., Monitor::take_peak)

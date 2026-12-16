@@ -1,5 +1,42 @@
 //! Menu bar icon, so that closing the window leaves Relay running.
 
+/// What the tray and the overlays show. The app sends it when it changes.
+#[derive(Clone, Default, PartialEq)]
+pub struct Status {
+    /// One line per device: name, battery and state.
+    pub devices: Vec<String>,
+    /// The system mute of the headset microphone, when it can be changed.
+    pub muted: Option<bool>,
+    /// DPI values offered in the menu.
+    pub dpi: Vec<u16>,
+    pub current_dpi: Option<u16>,
+    /// A newer release that can be installed.
+    pub update: Option<String>,
+    pub show_buttons: bool,
+    pub show_mute_badge: bool,
+}
+
+impl Status {
+    /// What hovering the icon says.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub fn tooltip(&self) -> String {
+        if self.devices.is_empty() {
+            "Relay".into()
+        } else {
+            self.devices.join("\n")
+        }
+    }
+}
+
+/// Something picked from the tray menu.
+#[derive(Debug)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub enum Command {
+    Mute(bool),
+    Dpi(u16),
+    InstallUpdate,
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use objc2::{
@@ -106,6 +143,33 @@ mod imp {
     pub fn hidden() -> bool {
         MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isHidden())
     }
+
+    /// Through `osascript`, which needs no signed bundle or permission prompt
+    /// of Relay's own. The text goes in as arguments, never as script.
+    pub fn notify(title: &str, body: &str) {
+        let child = std::process::Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "on run a",
+                "-e",
+                "display notification (item 2 of a) with title (item 1 of a)",
+                "-e",
+                "end run",
+                title,
+                body,
+            ])
+            .spawn();
+        if let Ok(mut child) = child {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
+    // The overlays and the richer menu are Windows only.
+    pub fn set_status(_: &super::Status) {}
+    pub fn flash(_: &str) {}
+    pub fn commands() -> Vec<super::Command> {
+        Vec::new()
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -121,9 +185,15 @@ mod imp {
     pub fn hidden() -> bool {
         false
     }
+    pub fn notify(_: &str, _: &str) {}
+    pub fn set_status(_: &super::Status) {}
+    pub fn flash(_: &str) {}
+    pub fn commands() -> Vec<super::Command> {
+        Vec::new()
+    }
 }
 
-pub use imp::{hidden, hide, install};
+pub use imp::{commands, flash, hidden, hide, install, notify, set_status};
 
 #[cfg(not(target_os = "windows"))]
 pub fn should_quit() -> bool {
