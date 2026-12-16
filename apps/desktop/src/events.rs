@@ -112,6 +112,20 @@ impl Watcher {
     }
 }
 
+/// Whether the overlay should announce the microphone: `Some(muted)` when it
+/// changes, or when it is first seen already muted. `now` is `None` while it
+/// cannot be told, which keeps what was last known unless `gone`.
+pub fn mic_change(last: &mut Option<bool>, now: Option<bool>, gone: bool) -> Option<bool> {
+    if gone {
+        *last = None;
+        return None;
+    }
+    let muted = now?;
+    let news = last.map_or(muted, |before| before != muted);
+    *last = Some(muted);
+    news.then_some(muted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +148,19 @@ mod tests {
 
     fn titles(notices: Vec<Notice>) -> Vec<String> {
         notices.into_iter().map(|n| n.title).collect()
+    }
+
+    #[test]
+    fn muting_and_coming_back_are_both_announced() {
+        let mut last = None;
+        let mut at = |now, gone| mic_change(&mut last, now, gone);
+        assert_eq!(at(Some(false), false), None);
+        assert_eq!(at(Some(true), false), Some(true));
+        assert_eq!(at(None, false), None);
+        assert_eq!(at(Some(true), false), None);
+        assert_eq!(at(Some(false), false), Some(false));
+        assert_eq!(at(None, true), None);
+        assert_eq!(at(Some(true), false), Some(true));
     }
 
     #[test]

@@ -1600,7 +1600,7 @@ impl Relay {
                 ))
                 .child(self.alert_row(
                     "alert-mute",
-                    "Show when the microphone is muted (keeps it in use)",
+                    "Show on screen when the microphone is muted or back (keeps it in use)",
                     alerts.mute,
                     |a, on| a.mute = on,
                     cx,

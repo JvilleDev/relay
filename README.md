@@ -48,7 +48,7 @@ While it runs, Relay notifies when a device connects or disconnects and when a b
 
 - The tray icon's tooltip and menu list devices and batteries, and offer the system microphone mute, the mouse DPI and pending updates.
 - An overlay names the G305 side buttons, DPI changes and buttons assigned to shortcuts. It reads them with Raw Input and ignores every other device. Exclusive fullscreen games cover it.
-- A badge stays on screen while the G733 microphone is muted. The headset button is only visible in the audio, so Relay keeps the microphone open and Windows shows it as in use.
+- The same overlay shows a crossed-out microphone when the G733 is muted and a microphone when it is back. The headset button is only visible in the audio, so Relay keeps the microphone open and Windows shows it as in use.
 
 Each of these can be switched off in Settings.
 

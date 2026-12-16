@@ -209,6 +209,8 @@ struct Relay {
     watcher: events::Watcher,
     /// What the tray was last told.
     tray_status: tray::Status,
+    /// Whether the microphone was last seen muted.
+    mic_muted: Option<bool>,
     mute_due: Instant,
 
     page: Page,
@@ -438,6 +440,7 @@ impl Relay {
             scanned: false,
             watcher: events::Watcher::default(),
             tray_status: tray::Status::default(),
+            mic_muted: None,
             mute_due: Instant::now(),
             page: Page::Devices,
             diagnostics: false,
@@ -712,7 +715,7 @@ impl Relay {
                         && !by_relay
                         && self.settings.alerts.buttons
                     {
-                        tray::flash(&format!("DPI {value}"));
+                        tray::flash(tray::Glyph::Mouse, &format!("DPI {value}"));
                     }
                     state.dpi = Some(value);
                     if selected

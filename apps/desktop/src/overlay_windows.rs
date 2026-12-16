@@ -1,20 +1,21 @@
-//! Two small click-through windows drawn over everything else: a passing one for
-//! mouse buttons and a standing one while the microphone is muted.
+//! One click-through pill at the bottom of the screen, drawn over everything
+//! else, for mouse buttons and the microphone. It slides in, stays and leaves.
 //!
 //! Buttons are read with Raw Input, which only listens (nothing is intercepted
 //! or delayed) and says which device each event came from. Events from anything
 //! but the G305 are dropped unread, and nothing is stored.
 //!
 //! Everything here runs on the tray thread. An exclusive fullscreen game covers
-//! these windows; borderless fullscreen does not.
+//! the pill; borderless fullscreen does not.
 use super::{locked, wide};
-use crate::tray::Status;
+use crate::tray::{Glyph, Status, envelope};
 use std::{
     ptr,
     sync::{
         Mutex,
         atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering},
     },
+    time::Instant,
 };
 use windows_sys::Win32::{
     Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM},
@@ -28,17 +29,22 @@ use windows_sys::Win32::{
 
 /// A G305 through its receiver, or plugged in directly.
 const DEVICES: [&str; 2] = ["VID_046D&PID_C53F", "VID_046D&PID_4074"];
-const SHOWN_FOR_MS: u32 = 1400;
-const HIDE_TIMER: usize = 1;
+/// Entrance, rest and exit of the pill, in milliseconds.
+const ENTER_MS: u32 = 180;
+const HOLD_MS: u32 = 1300;
+const LEAVE_MS: u32 = 240;
+const FRAME_TIMER: usize = 1;
+const FRAME_MS: u32 = 15;
+const OPACITY: f32 = 240.;
 const BACKGROUND: COLORREF = 0x001f1a1a;
 const TEXT: COLORREF = 0x00f5f5f5;
-const MUTED: COLORREF = 0x004a3ce0;
+/// The crossed microphone is red (0x00BBGGRR).
+const ALERT: COLORREF = 0x005c5cff;
 
-type Window = AtomicPtr<core::ffi::c_void>;
-static FLASH: Window = AtomicPtr::new(ptr::null_mut());
-static BADGE: Window = AtomicPtr::new(ptr::null_mut());
-static FLASH_TEXT: Mutex<String> = Mutex::new(String::new());
-static PENDING: Mutex<Option<String>> = Mutex::new(None);
+static PILL: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(ptr::null_mut());
+/// What the pill says, and since when.
+static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
+static PENDING: Mutex<Option<(Glyph, String)>> = Mutex::new(None);
 static LISTENING: AtomicBool = AtomicBool::new(false);
 /// Modifiers the mouse is holding, as bits of `MODIFIERS`.
 static HELD: AtomicU8 = AtomicU8::new(0);
@@ -50,27 +56,36 @@ const MODIFIERS: [(u16, &str); 5] = [
     (0x5C, "Win"),
 ];
 
-/// Text to show the next time the tray thread wakes up.
-pub fn queue(text: &str) {
-    *locked(&PENDING) = Some(text.to_owned());
+struct Shown {
+    glyph: Glyph,
+    text: String,
+    since: Instant,
+    /// Where it rests, and its size.
+    place: RECT,
+}
+
+/// Shown the next time the tray thread wakes up.
+pub fn queue(glyph: Glyph, text: &str) {
+    *locked(&PENDING) = Some((glyph, text.to_owned()));
 }
 
 fn scaled(value: i32) -> i32 {
     value * unsafe { GetDpiForSystem() } as i32 / 96
 }
 
-fn text_of(hwnd: HWND) -> (String, COLORREF) {
-    if hwnd == BADGE.load(Ordering::Acquire) {
-        ("●  Microphone muted".into(), MUTED)
-    } else {
-        (locked(&FLASH_TEXT).clone(), BACKGROUND)
+/// Segoe MDL2 Assets, present on Windows 10 and 11.
+fn symbol(glyph: Glyph) -> (&'static str, COLORREF) {
+    match glyph {
+        Glyph::Mouse => ("\u{E962}", TEXT),
+        Glyph::Mic => ("\u{E720}", TEXT),
+        Glyph::MicOff => ("\u{EC54}", ALERT),
     }
 }
 
-unsafe fn font() -> HFONT {
+unsafe fn font(face: &str, height: i32) -> HFONT {
     unsafe {
         CreateFontW(
-            -scaled(16),
+            -scaled(height),
             0,
             0,
             0,
@@ -83,8 +98,85 @@ unsafe fn font() -> HFONT {
             CLIP_DEFAULT_PRECIS as u32,
             CLEARTYPE_QUALITY as u32,
             DEFAULT_PITCH as u32,
-            wide("Segoe UI").as_ptr(),
+            wide(face).as_ptr(),
         )
+    }
+}
+
+unsafe fn icon_font() -> HFONT {
+    unsafe { font("Segoe MDL2 Assets", 18) }
+}
+
+unsafe fn text_font() -> HFONT {
+    unsafe { font("Segoe UI", 16) }
+}
+
+unsafe fn draw(dc: HDC, font: HFONT, color: COLORREF, text: &str, mut area: RECT, align: u32) {
+    let text = wide(text);
+    unsafe {
+        let previous = SelectObject(dc, font as _);
+        SetTextColor(dc, color);
+        DrawTextW(
+            dc,
+            text.as_ptr(),
+            -1,
+            &mut area,
+            align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        SelectObject(dc, previous);
+        DeleteObject(font as _);
+    }
+}
+
+unsafe fn paint(hwnd: HWND) {
+    unsafe {
+        let mut paint = PAINTSTRUCT::default();
+        let dc = BeginPaint(hwnd, &mut paint);
+        let mut area = RECT::default();
+        GetClientRect(hwnd, &mut area);
+        let brush = CreateSolidBrush(BACKGROUND);
+        FillRect(dc, &area, brush);
+        DeleteObject(brush as _);
+        SetBkMode(dc, TRANSPARENT as _);
+        if let Some(shown) = locked(&SHOWN).as_ref() {
+            let (symbol, color) = symbol(shown.glyph);
+            let mut icon = area;
+            icon.left = scaled(18);
+            icon.right = icon.left + scaled(20);
+            draw(dc, icon_font(), color, symbol, icon, DT_CENTER);
+            let mut text = area;
+            text.left = icon.right + scaled(10);
+            draw(dc, text_font(), TEXT, &shown.text, text, DT_LEFT);
+        }
+        EndPaint(hwnd, &paint);
+    }
+}
+
+/// Put the pill where this moment of the animation wants it.
+unsafe fn frame(hwnd: HWND) {
+    let Some((place, elapsed)) = locked(&SHOWN)
+        .as_ref()
+        .map(|s| (s.place, s.since.elapsed().as_millis() as u32))
+    else {
+        return;
+    };
+    unsafe {
+        let Some((visible, sunk)) = envelope(elapsed, ENTER_MS, HOLD_MS, LEAVE_MS) else {
+            KillTimer(hwnd, FRAME_TIMER);
+            ShowWindow(hwnd, SW_HIDE);
+            *locked(&SHOWN) = None;
+            return;
+        };
+        SetLayeredWindowAttributes(hwnd, 0, (visible * OPACITY) as u8, LWA_ALPHA);
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            place.left,
+            place.top + (sunk * scaled(22) as f32) as i32,
+            place.right - place.left,
+            place.bottom - place.top,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
     }
 }
 
@@ -92,34 +184,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     unsafe {
         match msg {
             WM_PAINT => {
-                let mut paint = PAINTSTRUCT::default();
-                let dc = BeginPaint(hwnd, &mut paint);
-                let mut area = RECT::default();
-                GetClientRect(hwnd, &mut area);
-                let (text, background) = text_of(hwnd);
-                let brush = CreateSolidBrush(background);
-                FillRect(dc, &area, brush);
-                DeleteObject(brush as _);
-                let font = font();
-                let previous = SelectObject(dc, font as _);
-                SetBkMode(dc, TRANSPARENT as _);
-                SetTextColor(dc, TEXT);
-                let text = wide(&text);
-                DrawTextW(
-                    dc,
-                    text.as_ptr(),
-                    -1,
-                    &mut area,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-                );
-                SelectObject(dc, previous);
-                DeleteObject(font as _);
-                EndPaint(hwnd, &paint);
+                paint(hwnd);
                 0
             }
             WM_TIMER => {
-                KillTimer(hwnd, HIDE_TIMER);
-                ShowWindow(hwnd, SW_HIDE);
+                frame(hwnd);
                 0
             }
             _ => DefWindowProcW(hwnd, msg, w, l),
@@ -139,86 +208,87 @@ pub unsafe fn create(instance: HINSTANCE) {
         if RegisterClassW(&wc) == 0 {
             return;
         }
-        for slot in [&FLASH, &BADGE] {
-            let hwnd = CreateWindowExW(
-                WS_EX_TOPMOST
-                    | WS_EX_TOOLWINDOW
-                    | WS_EX_NOACTIVATE
-                    | WS_EX_LAYERED
-                    | WS_EX_TRANSPARENT,
-                class.as_ptr(),
-                class.as_ptr(),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                instance,
-                ptr::null(),
-            );
-            SetLayeredWindowAttributes(hwnd, 0, 235, LWA_ALPHA);
-            slot.store(hwnd, Ordering::Release);
-        }
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+            class.as_ptr(),
+            class.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            instance,
+            ptr::null(),
+        );
+        PILL.store(hwnd, Ordering::Release);
     }
 }
 
-/// Size the window to its text and put it on the primary screen without taking
-/// focus: the badge in the top right corner, the rest bottom center.
-unsafe fn show(hwnd: HWND) {
+/// Say something in the pill, without taking focus. One already on screen
+/// changes in place instead of coming in again.
+unsafe fn flash(glyph: Glyph, text: String) {
+    let hwnd = PILL.load(Ordering::Acquire);
+    if hwnd.is_null() {
+        return;
+    }
     unsafe {
-        let (text, _) = text_of(hwnd);
-        let text = wide(&text);
+        let wide_text = wide(&text);
         let dc = GetDC(hwnd);
-        let font = font();
+        let font = text_font();
         let previous = SelectObject(dc, font as _);
         let mut size = SIZE::default();
-        GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32 - 1, &mut size);
+        GetTextExtentPoint32W(
+            dc,
+            wide_text.as_ptr(),
+            wide_text.len() as i32 - 1,
+            &mut size,
+        );
         SelectObject(dc, previous);
         DeleteObject(font as _);
         ReleaseDC(hwnd, dc);
 
         let mut work = RECT::default();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, ptr::from_mut(&mut work).cast(), 0);
-        let (width, height) = (size.cx + scaled(36), size.cy + scaled(18));
-        let (x, y) = if hwnd == BADGE.load(Ordering::Acquire) {
-            (work.right - width - scaled(16), work.top + scaled(16))
-        } else {
-            (
-                (work.left + work.right - width) / 2,
-                work.bottom - height - scaled(64),
-            )
-        };
-        let corner = scaled(14);
+        let (width, height) = (size.cx + scaled(18 + 20 + 10 + 20), scaled(40));
+        let left = (work.left + work.right - width) / 2;
+        let top = work.bottom - height - scaled(64);
+        let now = Instant::now();
+        {
+            let mut shown = locked(&SHOWN);
+            // Resume the entrance from as visible as the pill is now.
+            let visible = shown
+                .as_ref()
+                .and_then(|s| {
+                    let elapsed = s.since.elapsed().as_millis() as u32;
+                    envelope(elapsed, ENTER_MS, HOLD_MS, LEAVE_MS)
+                })
+                .map_or(0., |(visible, _)| visible);
+            // Inverse of the entrance's ease-out.
+            let progress = 1. - (1. - visible).cbrt();
+            let since = now - std::time::Duration::from_millis((progress * ENTER_MS as f32) as u64);
+            *shown = Some(Shown {
+                glyph,
+                text,
+                since,
+                place: RECT {
+                    left,
+                    top,
+                    right: left + width,
+                    bottom: top + height,
+                },
+            });
+        }
         // The window owns the region from here on.
         SetWindowRgn(
             hwnd,
-            CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner),
+            CreateRoundRectRgn(0, 0, width + 1, height + 1, height, height),
             0,
         );
-        SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            x,
-            y,
-            width,
-            height,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
+        frame(hwnd);
         InvalidateRect(hwnd, ptr::null(), 1);
-    }
-}
-
-unsafe fn flash(text: String) {
-    let hwnd = FLASH.load(Ordering::Acquire);
-    if hwnd.is_null() {
-        return;
-    }
-    *locked(&FLASH_TEXT) = text;
-    unsafe {
-        show(hwnd);
-        SetTimer(hwnd, HIDE_TIMER, SHOWN_FOR_MS, None);
+        SetTimer(hwnd, FRAME_TIMER, FRAME_MS, None);
     }
 }
 
@@ -248,17 +318,8 @@ unsafe fn listen(tray: HWND, on: bool) {
 pub unsafe fn apply(tray: HWND, status: &Status) {
     unsafe {
         listen(tray, status.show_buttons);
-        let badge = BADGE.load(Ordering::Acquire);
-        if !badge.is_null() {
-            let wanted = status.show_mute_badge;
-            if wanted && IsWindowVisible(badge) == 0 {
-                show(badge);
-            } else if !wanted {
-                ShowWindow(badge, SW_HIDE);
-            }
-        }
-        if let Some(text) = locked(&PENDING).take() {
-            flash(text);
+        if let Some((glyph, text)) = locked(&PENDING).take() {
+            flash(glyph, text);
         }
     }
 }
@@ -309,7 +370,7 @@ pub unsafe fn input(handle: LPARAM) {
                 return;
             };
             if unsafe { from_mouse(raw.header.hDevice) } {
-                unsafe { flash(name.into()) };
+                unsafe { flash(Glyph::Mouse, name.into()) };
             }
         }
         RIM_TYPEKEYBOARD if unsafe { from_mouse(raw.header.hDevice) } => {
@@ -359,5 +420,5 @@ unsafe fn keyboard(key: &RAWKEYBOARD) {
         .map(|(_, (_, name))| name.to_string())
         .collect();
     parts.push(String::from_utf16_lossy(&name[..length as usize]));
-    unsafe { flash(parts.join(" + ")) };
+    unsafe { flash(Glyph::Mouse, parts.join(" + ")) };
 }

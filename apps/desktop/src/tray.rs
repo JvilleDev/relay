@@ -13,7 +13,32 @@ pub struct Status {
     /// A newer release that can be installed.
     pub update: Option<String>,
     pub show_buttons: bool,
-    pub show_mute_badge: bool,
+}
+
+/// The icon beside what the on-screen overlay says.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub enum Glyph {
+    Mouse,
+    Mic,
+    MicOff,
+}
+
+/// The overlay `elapsed` milliseconds after it was asked for: how visible it is
+/// (0..=1) and how far below its resting place (1..=0), or `None` once gone.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub fn envelope(elapsed: u32, enter: u32, hold: u32, leave: u32) -> Option<(f32, f32)> {
+    let visible = if elapsed < enter {
+        // Ease out: quick at first, settling at the end.
+        1. - (1. - elapsed as f32 / enter as f32).powi(3)
+    } else if elapsed < enter + hold {
+        1.
+    } else if elapsed < enter + hold + leave {
+        1. - ((elapsed - enter - hold) as f32 / leave as f32).powi(3)
+    } else {
+        return None;
+    };
+    Some((visible, 1. - visible))
 }
 
 impl Status {
@@ -166,7 +191,7 @@ mod imp {
 
     // The overlays and the richer menu are Windows only.
     pub fn set_status(_: &super::Status) {}
-    pub fn flash(_: &str) {}
+    pub fn flash(_: super::Glyph, _: &str) {}
     pub fn commands() -> Vec<super::Command> {
         Vec::new()
     }
@@ -187,7 +212,7 @@ mod imp {
     }
     pub fn notify(_: &str, _: &str) {}
     pub fn set_status(_: &super::Status) {}
-    pub fn flash(_: &str) {}
+    pub fn flash(_: super::Glyph, _: &str) {}
     pub fn commands() -> Vec<super::Command> {
         Vec::new()
     }
@@ -202,3 +227,18 @@ pub fn should_quit() -> bool {
 
 #[cfg(target_os = "windows")]
 pub use imp::should_quit;
+
+#[cfg(test)]
+mod tests {
+    use super::envelope;
+
+    #[test]
+    fn the_overlay_comes_in_rests_and_leaves() {
+        let at = |ms| envelope(ms, 100, 1000, 200);
+        assert_eq!(at(0), Some((0., 1.)));
+        assert!(at(50).is_some_and(|(visible, _)| visible > 0.5 && visible < 1.));
+        assert_eq!(at(500), Some((1., 0.)));
+        assert!(at(1200).is_some_and(|(visible, _)| visible > 0. && visible < 1.));
+        assert_eq!(at(1300), None);
+    }
+}

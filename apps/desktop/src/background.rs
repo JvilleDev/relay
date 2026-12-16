@@ -36,10 +36,33 @@ impl Relay {
             }
         }
         self.track_system_mute(cx);
+        self.announce_mic();
         let status = self.tray_status();
         if status != self.tray_status {
             tray::set_status(&status);
             self.tray_status = status;
+        }
+    }
+
+    /// Say on screen when the microphone is muted, and when it is back.
+    fn announce_mic(&mut self) {
+        let gone = !self.settings.alerts.mute || !self.headset_online();
+        let system = self.mic.confirmed.and_then(|l| l.muted);
+        // All-zero audio is how the headset says its button muted it.
+        let button = match self.mic_signal {
+            Some(Signal::Silent { .. }) => Some(true),
+            Some(Signal::Live) => Some(false),
+            _ => None,
+        };
+        let muted = if system == Some(true) {
+            Some(true)
+        } else {
+            button
+        };
+        match events::mic_change(&mut self.mic_muted, muted, gone) {
+            Some(true) => tray::flash(tray::Glyph::MicOff, "Microphone muted"),
+            Some(false) => tray::flash(tray::Glyph::Mic, "Microphone on"),
+            None => {}
         }
     }
 
@@ -108,8 +131,6 @@ impl Relay {
             _ if current_dpi.is_some() => DPI_FALLBACK.to_vec(),
             _ => Vec::new(),
         };
-        // All-zero audio is how the headset says its button muted it.
-        let button_muted = matches!(self.mic_signal, Some(Signal::Silent { .. }));
         tray::Status {
             devices,
             muted: system_muted.filter(|_| headset),
@@ -117,9 +138,6 @@ impl Relay {
             current_dpi,
             update: self.update.confirmed.clone().flatten(),
             show_buttons: self.settings.alerts.buttons,
-            show_mute_badge: self.settings.alerts.mute
-                && headset
-                && (button_muted || system_muted == Some(true)),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Windows notification-area integration, hosted on its own message loop.
 //! The same thread owns the on-screen overlays and watches the mouse buttons.
-use super::{Command, Status};
+use super::{Command, Glyph, Status};
 use std::{
     ptr,
     sync::{
@@ -311,8 +311,8 @@ pub fn notify(title: &str, body: &str) {
     locked(&NOTICES).push((title.to_owned(), body.to_owned()));
     wake();
 }
-pub fn flash(text: &str) {
-    overlay::queue(text);
+pub fn flash(glyph: Glyph, text: &str) {
+    overlay::queue(glyph, text);
     wake();
 }
 pub fn commands() -> Vec<Command> {
