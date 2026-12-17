@@ -1,2 +1,21 @@
 // Icon 1 is what Explorer, the window and the tray show.
 1 ICON "relay.ico"
+
+1 VERSIONINFO
+FILEVERSION RELAY_VERSION
+PRODUCTVERSION RELAY_VERSION
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Relay\0"
+            VALUE "ProductName", "Relay\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

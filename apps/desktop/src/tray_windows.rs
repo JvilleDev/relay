@@ -14,8 +14,8 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Shell::{
-            NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME, NIM_ADD,
-            NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+            NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_RESPECT_QUIET_TIME,
+            NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
         },
         WindowsAndMessaging::*,
     },
@@ -116,7 +116,8 @@ unsafe fn refresh(hwnd: HWND) {
     for (title, body) in std::mem::take(&mut *locked(&NOTICES)) {
         let mut balloon = icon_data(hwnd);
         balloon.uFlags = NIF_INFO;
-        balloon.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+        balloon.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME;
+        balloon.hBalloonIcon = unsafe { relay_icon() };
         fill(&mut balloon.szInfoTitle, &title);
         fill(&mut balloon.szInfo, &body);
         unsafe {
@@ -230,6 +231,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     }
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
+
+// LoadIconW shares the system-sized icon for the lifetime of the process.
+unsafe fn relay_icon() -> HICON {
+    unsafe { LoadIconW(GetModuleHandleW(ptr::null()), 1 as _) }
+}
+
 pub fn install() -> bool {
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || unsafe {
@@ -266,8 +273,7 @@ pub fn install() -> bool {
         let mut icon = icon_data(hwnd);
         icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         icon.uCallbackMessage = CALLBACK;
-        // Resource 1 is Relay's icon (assets/relay.rc).
-        icon.hIcon = LoadIconW(instance, 1 as _);
+        icon.hIcon = relay_icon();
         fill(&mut icon.szTip, "Relay");
         if Shell_NotifyIconW(NIM_ADD, &icon) == 0 {
             let _ = tx.send(false);

@@ -37,9 +37,9 @@ Source: "..\..\target\release\relay-desktop.exe"; DestDir: "{app}"; Flags: ignor
 Source: "..\..\target\release\relay.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Relay"; Filename: "{app}\relay-desktop.exe"
+Name: "{userprograms}\Relay"; Filename: "{app}\relay-desktop.exe"; AppUserModelID: "dev.jville.relay"
 ; An update must not bring back a shortcut the user deleted.
-Name: "{userdesktop}\Relay"; Filename: "{app}\relay-desktop.exe"; Tasks: desktopicon; Check: not WizardSilent
+Name: "{userdesktop}\Relay"; Filename: "{app}\relay-desktop.exe"; AppUserModelID: "dev.jville.relay"; Tasks: desktopicon; Check: not WizardSilent
 
 ; Leftovers of the installer used up to 0.2.1.
 [InstallDelete]

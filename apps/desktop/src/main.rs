@@ -1908,6 +1908,8 @@ fn main() {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
+            #[cfg(target_os = "windows")]
+            cx.set_app_identity("dev.jville.relay", "Relay");
             gpui_kit::init(cx);
             apply_theme(cx);
             let in_tray = tray::install();
