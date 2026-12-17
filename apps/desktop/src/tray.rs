@@ -84,20 +84,26 @@ mod imp {
         impl Target {
             #[unsafe(method(openRelay:))]
             fn open_relay(&self, _sender: Option<&AnyObject>) {
-                let app = NSApplication::sharedApplication(self.mtm());
-                app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-                app.unhide(None);
-                #[allow(deprecated)] // `activate` needs macOS 14.
-                app.activateIgnoringOtherApps(true);
-                // A window created hidden at login has never been on screen.
-                for window in app.windows() {
-                    if window.canBecomeMainWindow() {
-                        window.makeKeyAndOrderFront(None);
-                    }
-                }
+                show();
             }
         }
     );
+
+    pub fn show() {
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+            app.unhide(None);
+            #[allow(deprecated)] // `activate` needs macOS 14.
+            app.activateIgnoringOtherApps(true);
+            // A window created hidden at login has never been on screen.
+            for window in app.windows() {
+                if window.canBecomeMainWindow() {
+                    window.makeKeyAndOrderFront(None);
+                }
+            }
+        }
+    }
 
     impl Target {
         fn new(mtm: MainThreadMarker) -> Retained<Self> {
@@ -207,6 +213,7 @@ mod imp {
         false
     }
     pub fn hide() {}
+    pub fn show() {}
     pub fn hidden() -> bool {
         false
     }
@@ -218,7 +225,7 @@ mod imp {
     }
 }
 
-pub use imp::{commands, flash, hidden, hide, install, notify, set_status};
+pub use imp::{commands, flash, hidden, hide, install, notify, set_status, show};
 
 #[cfg(not(target_os = "windows"))]
 pub fn should_quit() -> bool {

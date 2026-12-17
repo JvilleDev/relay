@@ -134,7 +134,7 @@ impl Headset {
     }
 }
 
-fn path() -> Option<PathBuf> {
+pub(super) fn directory() -> Option<PathBuf> {
     let base = if cfg!(target_os = "windows") {
         PathBuf::from(std::env::var_os("APPDATA")?)
     } else {
@@ -145,7 +145,11 @@ fn path() -> Option<PathBuf> {
             home.join(".config")
         }
     };
-    Some(base.join("Relay").join("settings.json"))
+    Some(base.join("Relay"))
+}
+
+fn path() -> Option<PathBuf> {
+    Some(directory()?.join("settings.json"))
 }
 
 impl Settings {

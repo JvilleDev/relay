@@ -294,6 +294,9 @@ pub fn install() -> bool {
     });
     rx.recv().unwrap_or(false)
 }
+pub fn show() {
+    unsafe { open() }
+}
 pub fn hide() {
     unsafe {
         let window = app_window();

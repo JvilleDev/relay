@@ -5,6 +5,7 @@ mod autostart;
 mod background;
 mod color;
 mod events;
+mod instance;
 mod settings;
 mod toast;
 mod tray;
@@ -180,6 +181,7 @@ enum Pick {
 }
 
 struct Relay {
+    instance: instance::Instance,
     devices: Vec<Peripheral>,
     state: HashMap<String, DeviceState>,
     state_reading: bool,
@@ -290,7 +292,7 @@ fn slider(cx: &mut Context<Relay>, max: f32, step: f32, value: f32) -> Entity<Sl
 }
 
 impl Relay {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(instance: instance::Instance, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Animated effects are quantized by the G733 to 10% steps; zero has
         // special firmware semantics. The lighting switch handles off.
         let brightness_slider = cx.new(|_| {
@@ -420,6 +422,7 @@ impl Relay {
         ));
 
         let mut relay = Self {
+            instance,
             devices: Vec::new(),
             state: HashMap::new(),
             state_reading: false,
@@ -1905,47 +1908,56 @@ fn main() {
         return;
     }
     let hidden = std::env::args().any(|arg| arg == autostart::HIDDEN_FLAG);
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
-        .run(move |cx| {
-            #[cfg(target_os = "windows")]
-            cx.set_app_identity("dev.jville.relay", "Relay");
-            gpui_kit::init(cx);
-            apply_theme(cx);
-            let in_tray = tray::install();
-            let start_hidden = hidden && in_tray;
-            let options = WindowOptions {
-                show: !start_hidden,
-                focus: !start_hidden,
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1380.), px(780.)),
-                    cx,
-                ))),
-                window_min_size: Some(size(px(980.), px(600.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Relay".into()),
-                    // Only macOS keeps its window buttons without a title bar.
-                    appears_transparent: cfg!(target_os = "macos"),
-                    traffic_light_position: Some(point(px(18.), px(18.))),
-                }),
-                ..Default::default()
-            };
-            if let Err(error) = gpui_kit::open_window(options, cx, move |window, cx| {
-                if in_tray {
-                    // Closing only hides: sidetone and the rest keep running.
-                    window.on_window_should_close(cx, |_, cx| {
-                        cx.defer(|_| tray::hide());
-                        false
-                    });
-                }
-                cx.new(|cx| Relay::new(window, cx))
-            }) {
-                eprintln!("Could not open Relay window: {error}");
+    let instance = match instance::Instance::acquire(hidden) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Could not lock Relay: {error}");
+            std::process::exit(1);
+        }
+    };
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    #[cfg(target_os = "macos")]
+    app.on_reopen(|_| instance::request_reopen());
+    app.run(move |cx| {
+        #[cfg(target_os = "windows")]
+        cx.set_app_identity("dev.jville.relay", "Relay");
+        gpui_kit::init(cx);
+        apply_theme(cx);
+        let in_tray = tray::install();
+        let start_hidden = hidden && in_tray;
+        let options = WindowOptions {
+            show: !start_hidden,
+            focus: !start_hidden,
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1380.), px(780.)),
+                cx,
+            ))),
+            window_min_size: Some(size(px(980.), px(600.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Relay".into()),
+                // Only macOS keeps its window buttons without a title bar.
+                appears_transparent: cfg!(target_os = "macos"),
+                traffic_light_position: Some(point(px(18.), px(18.))),
+            }),
+            ..Default::default()
+        };
+        if let Err(error) = gpui_kit::open_window(options, cx, move |window, cx| {
+            if in_tray {
+                // Closing only hides: sidetone and the rest keep running.
+                window.on_window_should_close(cx, |_, cx| {
+                    cx.defer(|_| tray::hide());
+                    false
+                });
             }
-            if start_hidden {
-                // Tray icon only: no Dock or taskbar entry either.
-                cx.defer(|_| tray::hide());
-            }
-        });
+            cx.new(|cx| Relay::new(instance, window, cx))
+        }) {
+            eprintln!("Could not open Relay window: {error}");
+        }
+        if start_hidden {
+            // Tray icon only: no Dock or taskbar entry either.
+            cx.defer(|_| tray::hide());
+        }
+    });
 }

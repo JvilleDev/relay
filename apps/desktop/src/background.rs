@@ -12,6 +12,12 @@ const DPI_FALLBACK: [u16; 4] = [400, 800, 1600, 3200];
 impl Relay {
     /// Called from the fastest loop, so menu picks feel immediate.
     pub(super) fn serve_tray(&mut self, cx: &mut Context<Self>) {
+        if self.instance.take_reopen() {
+            tray::show();
+            self.toasts
+                .info("already-running", "Relay is already running.");
+            cx.notify();
+        }
         for command in tray::commands() {
             match command {
                 tray::Command::Mute(muted) => self.set_muted(muted, cx),

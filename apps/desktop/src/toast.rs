@@ -42,6 +42,10 @@ impl Toasts {
         }
     }
 
+    pub fn info(&mut self, key: &str, message: &str) {
+        self.queue.push(with_key(Notification::info(message), key));
+    }
+
     /// A one-off confirmation.
     pub fn success(&mut self, key: &str, message: impl Into<SharedString>) {
         self.queue
