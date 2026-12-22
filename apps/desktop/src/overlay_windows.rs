@@ -1,5 +1,6 @@
 //! One click-through pill at the bottom of the screen, drawn over everything
-//! else, for mouse buttons and the microphone. It slides in, stays and leaves.
+//! else, for mouse buttons, the microphone and devices
+//! coming and going. It slides in, stays and leaves.
 //!
 //! Buttons are read with Raw Input, which only listens (nothing is intercepted
 //! or delayed) and says which device each event came from. Events from anything
@@ -77,6 +78,7 @@ fn scaled(value: i32) -> i32 {
 fn symbol(glyph: Glyph) -> (&'static str, COLORREF) {
     match glyph {
         Glyph::Mouse => ("\u{E962}", TEXT),
+        Glyph::Headset => ("\u{E7F6}", TEXT),
         Glyph::Mic => ("\u{E720}", TEXT),
         Glyph::MicOff => ("\u{EC54}", ALERT),
     }

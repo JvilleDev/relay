@@ -44,11 +44,11 @@ cargo run -p relay-desktop
 
 On macOS and Windows, closing the window leaves Relay running behind its menu bar or notification-area icon; use that menu to reopen or quit it. Windows behavior still needs runtime testing.
 
-While it runs, Relay notifies when a device connects or disconnects and when a battery reaches 20% and 10% (Windows notifications; on macOS through `osascript`, so they appear as Script Editor's). Windows only:
+While it runs, Relay announces when a device connects or disconnects (on the overlay on Windows) and when a battery reaches 20% and 10% (Windows notifications; on macOS both go through `osascript`, so they appear as Script Editor's). Windows only:
 
 - The tray icon's tooltip and menu list devices and batteries, and offer the system microphone mute, the mouse DPI and pending updates.
 - An overlay names the G305 side buttons, DPI changes and buttons assigned to shortcuts. It reads them with Raw Input and ignores every other device. Exclusive fullscreen games cover it.
-- The same overlay shows a crossed-out microphone when the G733 is muted and a microphone when it is back. The headset button is only visible in the audio, so Relay keeps the microphone open and Windows shows it as in use.
+- The same overlay shows a crossed-out microphone when the G733 is muted and a microphone when it is back. The headset button is only visible in the audio, so Relay keeps the microphone open and Windows shows it as in use. A switched-off headset is just as silent, so Relay asks it first: if it does not answer, it is announced as disconnected.
 
 Each of these can be switched off in Settings.
 

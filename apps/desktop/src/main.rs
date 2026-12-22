@@ -213,6 +213,7 @@ struct Relay {
     tray_status: tray::Status,
     /// Whether the microphone was last seen muted.
     mic_muted: Option<bool>,
+    silence: background::Silence,
     mute_due: Instant,
 
     page: Page,
@@ -444,6 +445,7 @@ impl Relay {
             watcher: events::Watcher::default(),
             tray_status: tray::Status::default(),
             mic_muted: None,
+            silence: Default::default(),
             mute_due: Instant::now(),
             page: Page::Devices,
             diagnostics: false,

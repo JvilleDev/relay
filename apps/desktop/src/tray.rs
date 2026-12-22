@@ -20,6 +20,7 @@ pub struct Status {
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub enum Glyph {
     Mouse,
+    Headset,
     Mic,
     MicOff,
 }

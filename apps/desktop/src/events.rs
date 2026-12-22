@@ -1,6 +1,6 @@
 //! What is worth telling the user about, worked out from successive device lists.
 
-use relay_core::{Connection, Peripheral};
+use relay_core::{Connection, Peripheral, PeripheralKind};
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -23,6 +23,7 @@ pub enum Kind {
 #[derive(Debug)]
 pub struct Notice {
     pub kind: Kind,
+    pub device: PeripheralKind,
     pub title: String,
     pub body: String,
 }
@@ -42,6 +43,14 @@ pub struct Watcher {
 }
 
 impl Watcher {
+    /// The device is known to be off, so the next observation says so without
+    /// waiting out a dropout.
+    pub fn confirm_lost(&mut self, id: &str, now: Instant) {
+        if let Some(seen) = self.seen.get_mut(id) {
+            seen.lost_at = now.checked_sub(OFFLINE_AFTER);
+        }
+    }
+
     /// Call with the current list, once a first scan has finished. Devices
     /// found by that first call are not announced.
     pub fn observe(&mut self, devices: &[Peripheral], now: Instant) -> Vec<Notice> {
@@ -58,6 +67,7 @@ impl Watcher {
             let mut connection = |body: String, title: String| {
                 notices.push(Notice {
                     kind: Kind::Connection,
+                    device: device.kind.clone(),
                     title,
                     body,
                 })
@@ -99,6 +109,7 @@ impl Watcher {
                 let estimate = if device.battery_estimated { "~" } else { "" };
                 notices.push(Notice {
                     kind: Kind::Battery,
+                    device: device.kind.clone(),
                     title: format!(
                         "{name} battery {}",
                         if level == 2 { "critical" } else { "low" }
@@ -180,6 +191,18 @@ mod tests {
         assert_eq!(
             titles(watcher.observe(&online, start + OFFLINE_AFTER)),
             ["G305 connected"]
+        );
+    }
+
+    #[test]
+    fn a_confirmed_switch_off_is_announced_at_once() {
+        let mut watcher = Watcher::default();
+        let now = Instant::now();
+        watcher.observe(&[mouse(Connection::Online, None)], now);
+        watcher.confirm_lost("m", now);
+        assert_eq!(
+            titles(watcher.observe(&[mouse(Connection::Unknown, None)], now)),
+            ["G305 disconnected"]
         );
     }
 
