@@ -157,6 +157,25 @@ impl G305 {
         Ok(state.current)
     }
 
+    /// Set the DPI and keep it in the onboard profile. The working value alone
+    /// is lost when the mouse sleeps or is switched off; the profile is not.
+    pub fn save_dpi(&mut self, dpi: u16) -> Result<u16, HidppError> {
+        // Applies it now and rejects a value the sensor does not have.
+        self.set_dpi(dpi)?;
+        if self.onboard_info()?.onboard_mode != h::ONBOARD_MODE_ONBOARD {
+            return Ok(dpi);
+        }
+        let mut stage = 0;
+        self.edit_profile(|profile| stage = keep_dpi(profile, dpi))?;
+        self.set_dpi_stage(stage)?;
+        // Writing the profile reloads it, so look again.
+        let current = self.dpi()?.current;
+        if current != dpi {
+            return self.set_dpi(dpi);
+        }
+        Ok(current)
+    }
+
     fn rate_feature(&mut self) -> Result<u8, HidppError> {
         self.session.require_feature(h::feature::REPORT_RATE)
     }
@@ -498,6 +517,53 @@ impl G305 {
     /// semantics are not implemented. See docs/DEVICE_SUPPORT.md.
     pub fn mode_status_supported(&mut self) -> Result<bool, HidppError> {
         Ok(self.session.feature(h::feature::MODE_STATUS)?.is_some())
+    }
+}
+
+/// Make the profile start at `dpi` and return the stage holding it: one that
+/// already does, or else the default stage, rewritten.
+fn keep_dpi(profile: &mut [u8], dpi: u16) -> u8 {
+    let value = dpi.to_le_bytes();
+    let stage = (0..5)
+        .find(|i| profile[3 + i * 2..5 + i * 2] == value)
+        .unwrap_or(usize::from(profile[1]).min(4));
+    profile[3 + stage * 2..5 + stage * 2].copy_from_slice(&value);
+    profile[1] = stage as u8;
+    stage as u8
+}
+
+#[cfg(test)]
+mod dpi_tests {
+    use super::keep_dpi;
+
+    /// Default stage 1 of 400, 800, 1600.
+    fn profile() -> [u8; 16] {
+        let mut p = [0u8; 16];
+        p[1] = 1;
+        for (i, dpi) in [400u16, 800, 1600].iter().enumerate() {
+            p[3 + i * 2..5 + i * 2].copy_from_slice(&dpi.to_le_bytes());
+        }
+        p
+    }
+
+    #[test]
+    fn an_existing_stage_becomes_the_default_and_others_stay() {
+        let mut p = profile();
+        assert_eq!(keep_dpi(&mut p, 1600), 2);
+        let mut expected = profile();
+        expected[1] = 2;
+        assert_eq!(p, expected);
+    }
+
+    #[test]
+    fn a_new_value_replaces_the_default_stage() {
+        let mut p = profile();
+        assert_eq!(keep_dpi(&mut p, 1200), 1);
+        assert_eq!(p[5..7], 1200u16.to_le_bytes());
+        assert_eq!(
+            (p[1], &p[3..5], &p[7..9]),
+            (1, &profile()[3..5], &profile()[7..9])
+        );
     }
 }
 

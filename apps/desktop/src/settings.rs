@@ -107,7 +107,7 @@ impl Mouse {
         }
         // Last: reloading the profile puts DPI back to the profile's own.
         if let Some(dpi) = self.dpi {
-            dev.set_dpi(dpi)?;
+            dev.save_dpi(dpi)?;
         }
         Ok(())
     }

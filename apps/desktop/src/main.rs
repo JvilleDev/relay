@@ -1702,7 +1702,7 @@ impl Relay {
         self.run(
             cx,
             G305::open,
-            move |dev| dev.set_dpi(requested),
+            move |dev| dev.save_dpi(requested),
             |this, result, cx| {
                 this.dpi_inflight = None;
                 if let Ok(dpi) = result {

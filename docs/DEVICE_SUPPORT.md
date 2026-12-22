@@ -78,6 +78,7 @@ G HUB showed no equalizer for this headset. When it starts, G HUB writes its own
 | Set DPI | VERIFIED | `fn0x30`, validated vs `fn0x10` list, **readback verified**, restored; physical sensitivity changes. |
 | Discover DPI range/increments | VERIFIED | `fn0x00` sensors + `fn0x10` list; **1 sensor; 237 values; 200..=12000; step 50**; range markers `>=0xE000`. |
 | Multiple DPI stages | VERIFIED-READ / AWAITING-HW | stages in onboard profile `0x8100` (**5/stage, G900 fmt**); read; editing unverified. |
+| DPI kept in the profile | AWAITING-HW | In onboard mode the chosen DPI is written to the default stage (or the stage already holding it becomes the default), so it survives sleep and power cycles. |
 | Active DPI stage | VERIFIED-READ / AWAITING-HW | `0x8100 fn0xB0` read=1; `fn0xC0` set + readback implemented; physical set unverified. |
 | Default DPI stage | AWAITING-HW | onboard `default_dpi_index`. |
 | Add/remove/edit stages | AWAITING-HW | onboard profile write + CRC-CCITT implemented; **not physically verified**; hardware-limited. |
